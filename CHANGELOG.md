@@ -8,6 +8,15 @@ Notable changes to Prisma. The format follows
 follows [Semantic Versioning](https://semver.org/). The pack API has its own
 version, `api` in `pack.toml`.
 
+## [Unreleased]
+
+### Fixed
+
+- Translucent nodes and entities were lit with the light of what is behind
+  them: a portal's cloth in front of shaded trees showed their dark shapes.
+- The same on entities made of nodes, cubes or sprites, opaque ones too:
+  Prisma left them out of the G-buffer.
+
 ## [1.0.0] — 2026-11-13
 
 The first release.

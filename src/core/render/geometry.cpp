@@ -92,6 +92,14 @@ static int g_joint_slots_used = 0;
 constexpr int k_joint_slots = 64;
 static std::unordered_map<GLuint, std::pair<unsigned long long, GLint>> g_block_binding; // program -> (frame, binding)
 
+// Vertices and indices of this frame's entities drawn from the game's own
+// memory, uploaded together when the draws are collected. Luanti keeps there
+// the meshes it makes for nodes, cubes and sprites, and the index lists
+// under 12.
+static std::vector<unsigned char> g_client_vertices, g_client_indices;
+static GLuint g_client_vbo = 0, g_client_ibo = 0;
+static bool g_client_pending = false;
+
 // Why draws were not recorded, for the log
 static unsigned g_skipped_layout = 0, g_skipped_client = 0, g_skipped_skinned = 0, g_skipped_other = 0;
 static bool g_reported = false;
@@ -414,6 +422,70 @@ GLuint joint_buffer()
 	return g_joint_ubo;
 }
 
+// Copies what an entity is drawn with from the game's memory, which is only
+// valid during the call, and points `d` to the copy.
+static bool capture_client_memory(Draw &d, const void *indices)
+{
+	if (!gl::loaded() && !gl::load())
+		return false;
+	const size_t index_size = d.index_type == GL_UNSIGNED_SHORT_ ? 2 : d.index_type == GL_UNSIGNED_INT_ ? 4 : 0;
+	if (d.ibo || !indices || !index_size || d.count <= 0 || d.base_vertex)
+		return false;
+	const unsigned char *list = static_cast<const unsigned char *>(indices);
+	tracker::VertexAttrib *attribs[] = {&d.position, &d.normal, &d.color, &d.layer, &d.uv};
+	size_t vertices = 0;
+	const uintptr_t start = d.position.offset;
+	const uintptr_t stride = d.position.stride > 0 ? (uintptr_t)d.position.stride : 0;
+	if (!d.vbo) {
+		if (!start || !stride)
+			return false;
+		for (const tracker::VertexAttrib *a : attribs)
+			if (a->enabled && (a->offset < start || a->offset - start >= stride || a->stride != d.position.stride))
+				return false; // not interleaved
+		for (GLsizei i = 0; i < d.count; i++) {
+			size_t vertex = index_size == 2 ? reinterpret_cast<const unsigned short *>(list)[i]
+				: reinterpret_cast<const unsigned int *>(list)[i];
+			vertices = std::max(vertices, vertex + 1);
+		}
+	}
+	if (!g_client_vbo) {
+		gl::GenBuffers(1, &g_client_vbo);
+		gl::GenBuffers(1, &g_client_ibo);
+	}
+	if (!d.vbo) {
+		const unsigned char *data = reinterpret_cast<const unsigned char *>(start);
+		const uintptr_t copy = g_client_vertices.size();
+		g_client_vertices.insert(g_client_vertices.end(), data, data + vertices * stride);
+		for (tracker::VertexAttrib *a : attribs)
+			if (a->enabled)
+				a->offset = copy + (a->offset - start);
+		d.vbo = g_client_vbo;
+	}
+	g_client_indices.resize((g_client_indices.size() + 3) & ~size_t(3)); // 4-byte indices need it
+	d.index_offset = g_client_indices.size();
+	g_client_indices.insert(g_client_indices.end(), list, list + (size_t)d.count * index_size);
+	d.ibo = g_client_ibo;
+	d.client = true;
+	g_client_pending = true;
+	return true;
+}
+
+static void upload_client_memory()
+{
+	if (!g_client_pending)
+		return;
+	g_client_pending = false;
+	GLint previous = 0;
+	gl::GetIntegerv(0x8F37 /* GL_COPY_WRITE_BUFFER_BINDING */, &previous);
+	auto upload = [](GLuint buffer, const std::vector<unsigned char> &data) {
+		gl::BindBuffer(GL_COPY_WRITE_BUFFER, buffer);
+		gl::BufferData(GL_COPY_WRITE_BUFFER, (GLsizeiptr)data.size(), data.data(), GL_STREAM_DRAW);
+	};
+	upload(g_client_vbo, g_client_vertices);
+	upload(g_client_ibo, g_client_indices);
+	gl::BindBuffer(GL_COPY_WRITE_BUFFER, previous);
+}
+
 static bool same_buffer(const tracker::VertexAttrib &a, GLuint vbo)
 {
 	return a.enabled && a.buffer == vbo;
@@ -462,8 +534,9 @@ void on_draw(GLenum mode, GLsizei count, GLenum index_type, const void *indices,
 
 	const tracker::VertexAttrib &pos = tracker::attrib(0);
 	GLuint ibo = tracker::element_buffer();
-	if (!pos.buffer || !ibo) {
-		g_skipped_client++; // vertices or indices in client memory: gone after the call
+	const bool client = !pos.buffer || !ibo; // vertices or indices in client memory: gone after the call
+	if (client && block) {
+		g_skipped_client++;
 		return;
 	}
 	if (mode != GL_TRIANGLES_ || instances != 1 || !index_type || !info.world_matrix || !pos.enabled ||
@@ -482,7 +555,7 @@ void on_draw(GLenum mode, GLsizei count, GLenum index_type, const void *indices,
 	d.ibo = ibo;
 	d.vbo_generation = tracker::buffer_generation(d.vbo);
 	d.ibo_generation = tracker::buffer_generation(d.ibo);
-	if (!d.vbo_generation || !d.ibo_generation) {
+	if ((d.vbo && !d.vbo_generation) || (d.ibo && !d.ibo_generation)) {
 		g_skipped_other++;
 		return;
 	}
@@ -538,6 +611,14 @@ void on_draw(GLenum mode, GLsizei count, GLenum index_type, const void *indices,
 		d.joint_ids = j;
 		d.has_bounds = false; // the pose moves vertices away from the rest bounds
 	}
+	if (client && !capture_client_memory(d, indices)) {
+		g_skipped_client++;
+		return;
+	}
+	if (d.object && info.material_color) {
+		d.has_light = true;
+		std::memcpy(d.light, info.material_color, sizeof d.light);
+	}
 
 	if (d.object) {
 		g_objects.push_back(d);
@@ -578,6 +659,9 @@ void on_frame_end()
 			g_objects.size(), g_skipped_client, g_skipped_layout, g_skipped_skinned, g_skipped_other);
 	}
 	g_objects.clear();
+	g_client_vertices.clear();
+	g_client_indices.clear();
+	g_client_pending = false;
 	g_sky_camera = false;
 	g_object_camera = false;
 	g_hand_pass = false;
@@ -676,6 +760,7 @@ static bool intact(const Draw &d)
 void collect(std::vector<const Draw *> &out, bool this_frame_only)
 {
 	out.clear();
+	upload_client_memory();
 	for (auto it = g_blocks.begin(); it != g_blocks.end();) {
 		if (!intact(it->second)) {
 			it = g_blocks.erase(it);

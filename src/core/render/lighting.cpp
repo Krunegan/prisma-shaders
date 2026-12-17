@@ -20,6 +20,7 @@ namespace prisma::lighting {
 struct Program {
 	GLuint id = 0;
 	GLint mvp = -1, normal_matrix = -1, texture = -1, alpha_ref = -1, has_normal = -1, has_color = -1, material = -1;
+	GLint has_light = -1, light = -1;
 };
 
 // Variants: + ARRAY_BIT for array textures, + SKINNED_BIT for animated meshes
@@ -94,6 +95,8 @@ static bool build(Program &p, const char *vs, const char *fs, int variant)
 	p.has_normal = gl::GetUniformLocation(p.id, "uHasNormal");
 	p.has_color = gl::GetUniformLocation(p.id, "uHasColor");
 	p.material = gl::GetUniformLocation(p.id, "uMaterial");
+	p.has_light = gl::GetUniformLocation(p.id, "uHasLight");
+	p.light = gl::GetUniformLocation(p.id, "uLight");
 	GLuint block = gl::GetUniformBlockIndex(p.id, "JointMatrices");
 	if (block != GL_INVALID_INDEX)
 		gl::UniformBlockBinding(p.id, block, k_joint_binding);
@@ -365,7 +368,13 @@ static unsigned replay(int base, float alpha_ref, bool use_normals, MatrixFn mat
 			attrib(1, d->normal);
 			attrib(2, d->color);
 			gl::Uniform1i(p.has_normal, d->normal.enabled ? 1 : 0);
-			gl::Uniform1i(p.has_color, d->color.enabled ? 1 : 0);
+			// Opaque entities drawn from buffers keep reading as under the
+			// open sky, as packs have always seen them.
+			const bool own_light = d->has_light && (d->transparent || d->client);
+			gl::Uniform1i(p.has_color, own_light || d->color.enabled ? 1 : 0);
+			gl::Uniform1i(p.has_light, own_light ? 1 : 0);
+			if (own_light)
+				gl::Uniform4f(p.light, d->light[0], d->light[1], d->light[2], d->light[3]);
 			gl::Uniform1i(p.material, d->material);
 			gl::UniformMatrix3fv(p.normal_matrix, 1, 0, normal);
 		}
@@ -676,7 +685,7 @@ static void draw_shadow_maps(const Request &r, GameState &s)
 	static std::vector<const geometry::Draw *> entities;
 	entities.clear();
 	for (const geometry::Draw *d : g_draws)
-		if (d->object)
+		if (d->object && !d->client) // not sprites or floating text
 			entities.push_back(d);
 	// Water lets the sunlight through: with it in the map, everything under
 	// a lake would be in its shadow (and the shadows of trees on the bottom lost).
@@ -776,14 +785,17 @@ static void draw_gbuffer(const Request &r, GameState &s)
 	DMat4 world_to_clip_rel = DMat4::translation(-cam[0], -cam[1], -cam[2]);
 
 	geometry::collect(g_draws, true);
-	// Blended surfaces (water, stained glass) don't hide what is behind them
-	// in Luanti's depth buffer either. Liquids are only marked in
+	// Luanti writes the depth of blended surfaces too. Translucent nodes
+	// (stained glass) and entities are drawn like the opaque ones, and the
+	// alpha test keeps what is at least half opaque: otherwise a pass would
+	// light them with what is behind. Liquids are only marked in
 	// gbufferLightTex, afterwards.
 	std::vector<const geometry::Draw *> liquids;
 	for (const geometry::Draw *d : g_draws)
 		if (d->liquid)
 			liquids.push_back(d);
-	g_draws.erase(std::remove_if(g_draws.begin(), g_draws.end(), [](const geometry::Draw *d) { return d->transparent; }),
+	g_draws.erase(std::remove_if(g_draws.begin(), g_draws.end(),
+					  [](const geometry::Draw *d) { return d->transparent && d->liquid; }),
 		g_draws.end());
 	// gbuffer_distance: the G-buffer costs as much as the map Luanti draws,
 	// so a pack can leave out what is far (and hidden in its fog anyway).

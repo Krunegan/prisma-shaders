@@ -32,7 +32,7 @@ void main()
 	// The light banks: when the day bank is the larger one, the level is
 	// the day bank (sky light, 1 = straight under the open sky) and the
 	// night bank (torches, glowing nodes) is the part that isn't sunlight.
-	// Entities have no vertex light.
+	// Entities have no vertex light: white, so as under the open sky.
 	float level = clamp(max(max(vLight.r, vLight.g), vLight.b) * 2.0, 0.0, 1.0);
 	float sky = vLight.a > 0.002 ? level : 0.0;
 	float block = level * (1.0 - vLight.a);

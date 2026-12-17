@@ -262,6 +262,8 @@ void on_get_uniform_location(GLuint program, const GLchar *name, GLint location)
 	p.uniform_names[location] = UniformName{name};
 	if (std::strcmp(name, "mWorld") == 0)
 		p.world_location = location;
+	else if (std::strcmp(name, "materialColor") == 0)
+		p.material_color_location = location;
 	else if (std::strcmp(name, "f_shadow_strength") == 0)
 		p.shadow_strength_location = location;
 	else if (std::strcmp(name, "volumetricLightStrength") == 0)
@@ -575,6 +577,11 @@ ProgramInfo current_info()
 		auto v = p.values.find(p.world_location);
 		if (v != p.values.end() && v->second.f.size() >= 16)
 			info.world_matrix = v->second.f.data();
+	}
+	if (p.material_color_location >= 0) {
+		auto v = p.values.find(p.material_color_location);
+		if (v != p.values.end() && v->second.f.size() >= 4)
+			info.material_color = v->second.f.data();
 	}
 	return info;
 }

@@ -342,8 +342,15 @@ texture separates skylight and block light and marks liquid surfaces.
 | `PRISMA_MAT_LIQUID_OPAQUE` | Opaque liquid: lava, and also water when the player turns off Luanti's `translucent_liquids` (lava lights itself: `gbufferBlockLight` near 1) |
 | `PRISMA_MAT_ENTITY` | Entity |
 
-Materials are assigned from Luanti's draw type and material flags. Transparent
-non-liquid materials do not replace the background in the G-buffer.
+Materials are assigned from Luanti's draw type and material flags. Translucent
+nodes that are not liquids (`use_texture_alpha = "blend"`) and translucent
+entities are regular nodes and entities in the G-buffer where their texture is
+at least half opaque; where it is less opaque, the G-buffer keeps what is
+behind them. `depthTex` holds the translucent surface in every case.
+
+Opaque entities with a model read as under the open sky. Translucent entities,
+and those made of nodes, cubes or sprites, carry the light where they stand
+plus their `glow`.
 
 Prisma draws the G-buffer by drawing again the map blocks Luanti drew, so it
 costs about as much as the map itself. `gbuffer_distance = N` (nodes, or the

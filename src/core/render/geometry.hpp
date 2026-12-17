@@ -29,6 +29,7 @@ struct Draw {
 	bool array_texture = false; // texture on unit 0 is a GL_TEXTURE_2D_ARRAY
 	bool transparent = false;   // blended material (water, stained glass...)
 	bool liquid = false;        // water and other liquids (lets the light through)
+	bool client = false;        // an entity drawn from the game's own memory (a copy)
 	int material = 0;           // MATERIAL_* below: what the G-buffer says it is
 	GLuint texture = 0;         // unit 0; 0 = no alpha test possible
 	GLuint vbo = 0, ibo = 0;
@@ -48,6 +49,10 @@ struct Draw {
 	tracker::VertexAttrib weights, joint_ids;
 	GLintptr joint_offset = 0;
 	tracker::Culling culling; // as the game drew it
+	// Entities: the light where they stand plus their glow, encoded like the
+	// map's vertex colours (Luanti's materialColor)
+	bool has_light = false;
+	float light[4] = {};
 	DMat4 world; // local position -> absolute world position, in nodes
 	bool has_bounds = false;
 	float bounds_min[3] = {}, bounds_max[3] = {}; // local

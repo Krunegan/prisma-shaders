@@ -225,6 +225,7 @@ constexpr GLenum GL_COPY_READ_BUFFER = 0x8F36;
 constexpr GLenum GL_COPY_WRITE_BUFFER = 0x8F37;
 constexpr GLenum GL_BUFFER_SIZE = 0x8764;
 constexpr GLenum GL_DYNAMIC_COPY = 0x88EA;
+constexpr GLenum GL_STREAM_DRAW = 0x88E0;
 constexpr GLuint GL_INVALID_INDEX = 0xFFFFFFFFu;
 constexpr GLenum GL_CULL_FACE_MODE = 0x0B45;
 constexpr GLenum GL_FRONT_FACE = 0x0B46;

@@ -153,6 +153,7 @@ struct ProgramInfo {
 	bool skinned = false;    // USE_SKINNING (joints in a uniform buffer)
 	int material_type = -1;  // MATERIAL_TYPE
 	const float *world_matrix = nullptr; // last mWorld sent, if any
+	const float *material_color = nullptr; // last materialColor sent, if any
 };
 ProgramInfo current_info();
 

@@ -7,6 +7,8 @@ in vec4 inColor;
 in vec2 inTexCoord;
 uniform mat4 uMVP;
 uniform mat3 uNormalMatrix;
+uniform bool uHasLight; // an entity's own light, in place of the vertex colour
+uniform vec4 uLight;
 out vec2 vTexCoord;
 out vec3 vNormal;
 out vec4 vLight;
@@ -41,6 +43,6 @@ void main()
 	// Luanti's vertex colour (encode_light in its mapblock_mesh.cpp):
 	// rgb = half the light level, the larger of its two light banks;
 	// a = share of the day bank (sunlight) in it.
-	vLight = inColor;
+	vLight = uHasLight ? uLight : inColor;
 	gl_Position = uMVP * pos;
 }

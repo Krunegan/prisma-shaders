@@ -48,6 +48,7 @@ struct Program {
 	bool array_texture = false, skinned = false;
 	int material_type = -1;
 	GLint world_location = -1;               // of mWorld
+	GLint material_color_location = -1;
 	GLint shadow_strength_location = -1;     // of f_shadow_strength
 	GLint volumetric_strength_location = -1; // of volumetricLightStrength
 };

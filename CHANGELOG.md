@@ -16,6 +16,9 @@ version, `api` in `pack.toml`.
   them: a portal's cloth in front of shaded trees showed their dark shapes.
 - The same on entities made of nodes, cubes or sprites, opaque ones too:
   Prisma left them out of the G-buffer.
+- Opening a menu with a coloured full-screen background while the HUD was
+  hidden was taken for being underwater: the pack drew the world behind it
+  as if the camera were in a liquid, and the background went missing.
 
 ## [1.0.0] — 2026-11-13
 

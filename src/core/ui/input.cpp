@@ -186,6 +186,17 @@ void set_menu_open(bool open)
 	overlay::set_visible(open);
 }
 
+bool game_menu_open()
+{
+	if (!p_GetRelativeMouseMode || !o_ShowCursor)
+		return false;
+	// Both: with touch controls the mouse is never captured, and an unfocused
+	// window shows the cursor without a menu
+	int relative = g_open ? g_wanted_relative : p_GetRelativeMouseMode();
+	int cursor = g_open ? g_wanted_cursor : o_ShowCursor(-1);
+	return !relative && cursor == 1;
+}
+
 const std::string &menu_key_name()
 {
 	return g_menu_name;

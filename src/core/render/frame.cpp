@@ -68,20 +68,53 @@ static bool g_window_touched = false;    // something was drawn into framebuffer
 // with Irrlicht's untextured 2D renderer, on the screen after the wielded
 // item and before the HUD, with or without post-processing (which belongs to
 // the 3D stage). (The damage flash is drawn the same way but after the HUD,
-// so it is not mistaken for it; menus are told apart by their colour.)
+// so it is not mistaken for it.)
+//
+// Menus draw the same kind of rectangle, of any colour a mod likes (bgcolor[]),
+// and with the HUD hidden nothing comes between the two. So while a menu is
+// open only the tint from before it opened counts (see note_game_menu).
 static bool g_hide_underwater = false;
 static bool g_hud_started = false;          // a textured 2D draw after the world, this frame
 static bool g_liquid_seen = false;          // the tint was drawn this frame
 static float g_liquid_frame[4] = {0, 0, 0, 0};
 static float g_liquid_last[4] = {0, 0, 0, 0}; // last frame's
+static float g_liquid_before[4] = {0, 0, 0, 0}; // the frame before that one's
+static float g_liquid_in_menu[4] = {0, 0, 0, 0}; // the tint under the open menu; alpha 0: none
+static bool g_game_menu = false;
 // Luanti's pause menu darkens the world with a fullscreen rectangle of
 // formspec_fullscreen_bg_color, pure black by default (see skip_overlay)
 static bool g_pause_seen = false;
 
+// Follows Luanti's menus opening and closing. A formspec from the server is
+// drawn once before Luanti lets the mouse go, so when a menu is noticed the
+// last frame's tint may already be the menu's: the one before it is trusted.
+static void note_game_menu()
+{
+	bool open = input::game_menu_open();
+	if (open && !g_game_menu) {
+		std::memcpy(g_liquid_last, g_liquid_before, sizeof(g_liquid_last));
+		std::memcpy(g_liquid_in_menu, g_liquid_before, sizeof(g_liquid_in_menu));
+	}
+	g_game_menu = open;
+}
+
+// Close enough to the tint under the menu: it changes slowly with the light
+// where the node shades it, its opacity never
+static bool tint_under_menu(const float *c)
+{
+	constexpr float STEP = 12.5f / 255.f;
+	return g_liquid_in_menu[3] > 0.f && std::fabs(c[3] - g_liquid_in_menu[3]) < 0.5f / 255.f &&
+		std::fabs(c[0] - g_liquid_in_menu[0]) < STEP && std::fabs(c[1] - g_liquid_in_menu[1]) < STEP &&
+		std::fabs(c[2] - g_liquid_in_menu[2]) < STEP;
+}
+
 // The tint comes after the passes: they use the one from the previous frame.
+// Where it comes before them (no post-processing) a new one still waits a
+// frame, in case it is a menu's.
 static void apply_liquid(GameState &s)
 {
-	const float *c = g_liquid_seen ? g_liquid_frame : g_liquid_last;
+	note_game_menu();
+	const float *c = g_liquid_seen && g_liquid_last[3] > 0.f ? g_liquid_frame : g_liquid_last;
 	std::memcpy(s.liquid_color, c, sizeof(s.liquid_color));
 }
 
@@ -258,23 +291,27 @@ bool skip_overlay(GLint first, GLsizei count, GLenum index_type, const void *ind
 	const unsigned char *c =
 		reinterpret_cast<const unsigned char *>(col.offset + static_cast<uintptr_t>(first_vertex) * col_stride);
 	// Menus (pause, inventory...) darken the screen with the same kind of
-	// rectangle, and the HUD is not drawn under them to tell them apart: their
-	// background is black (formspec_fullscreen_bg_color) or nearly so
-	// (Minetest Game's inventory: #080808). No liquid tints the view black.
+	// rectangle, most of them in black (formspec_fullscreen_bg_color) or nearly
+	// so, as no liquid does; the rest are told apart by note_game_menu().
 	// Pure black is the pause menu (inventories use their own colour, e.g.
 	// Minetest Game's #080808): the pack's sounds stop under it. It may come
 	// before or after the HUD.
 	if (c[3] != 0 && c[0] == 0 && c[1] == 0 && c[2] == 0)
 		g_pause_seen = true;
-	if (g_hud_started || c[3] == 0 || std::max({c[0], c[1], c[2]}) < 13)
+	// The tint is the first such rectangle of the frame
+	if (g_hud_started || g_liquid_seen || c[3] == 0 || std::max({c[0], c[1], c[2]}) < 13)
 		return false;
-	g_liquid_frame[0] = c[2] / 255.f;
-	g_liquid_frame[1] = c[1] / 255.f;
-	g_liquid_frame[2] = c[0] / 255.f;
-	g_liquid_frame[3] = c[3] / 255.f;
+	const float tint[4] = {c[2] / 255.f, c[1] / 255.f, c[0] / 255.f, c[3] / 255.f};
+	note_game_menu();
+	if (g_game_menu) {
+		if (!tint_under_menu(tint))
+			return false;
+		std::memcpy(g_liquid_in_menu, tint, sizeof(g_liquid_in_menu));
+	}
+	std::memcpy(g_liquid_frame, tint, sizeof(g_liquid_frame));
 	g_liquid_seen = true;
 	static bool logged = false;
-	if (!logged) {
+	if (!logged && g_liquid_last[3] > 0.f) { // seen twice: not a menu's
 		logged = true;
 		log::info("Camera inside a liquid: Luanti tints the screen with (%.2f, %.2f, %.2f, %.2f)%s",
 			g_liquid_frame[0], g_liquid_frame[1], g_liquid_frame[2], g_liquid_frame[3],
@@ -402,6 +439,7 @@ void on_swap(void *window)
 	g_scene_touched = false;
 	g_window_touched = false;
 	g_resolved_fbo = 0;
+	std::memcpy(g_liquid_before, g_liquid_last, sizeof(g_liquid_before));
 	if (g_liquid_seen)
 		std::memcpy(g_liquid_last, g_liquid_frame, sizeof(g_liquid_last));
 	else

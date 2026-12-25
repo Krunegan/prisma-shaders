@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/render/geometry.hpp"
 #include "core/render/gameshaders.hpp"
+#include "core/render/voxels.hpp"
 #include "core/hooks/glapi.hpp"
 #include "common/log.hpp"
 #include "common/util.hpp"
@@ -625,6 +626,7 @@ void on_draw(GLenum mode, GLsizei count, GLenum index_type, const void *indices,
 	} else {
 		Key k{d.vbo, d.ibo, d.texture, d.count, d.base_vertex, d.index_offset};
 		g_blocks[k] = d;
+		voxels::on_block_draw(d);
 	}
 }
 
@@ -650,6 +652,7 @@ void on_frame_end()
 {
 	send_shadow_strength();
 	update_sky();
+	voxels::on_frame_end();
 	g_sun_this_frame = g_moon_this_frame = false;
 
 	if (g_world_started && !g_reported && g_frame > 300) {

@@ -441,9 +441,14 @@ void on_enable_vertex_attrib(GLuint index, bool enabled)
 		bound_vao().attribs[index].enabled = enabled;
 }
 
+GLuint bound_buffer(GLenum target)
+{
+	return target == 0x8892 ? g_array_buffer : target == 0x8893 ? bound_vao().element_buffer : 0;
+}
+
 void on_buffer_data(GLenum target, GLsizeiptr size, const void *data, GLenum usage, bool partial)
 {
-	GLuint buffer = target == 0x8892 ? g_array_buffer : target == 0x8893 ? bound_vao().element_buffer : 0;
+	GLuint buffer = bound_buffer(target);
 	if (!buffer)
 		return;
 	BufferInfo &b = g_buffers[buffer];

@@ -20,6 +20,7 @@ namespace prisma::pipeline {
 struct Scene {
 	GLuint fbo = 0;
 	tracker::SurfaceInfo color, depth;
+	bool only_sky = false; // nothing else was drawn, so the pack's sky is still to be painted
 };
 
 // Reads prisma.ini next to the core and loads the pack's files. Called once
@@ -36,6 +37,11 @@ void on_frame_end();
 // x, y, w, h): keeps a copy for the passes (skyTex), so they can tell what
 // was drawn on top of the sky without depth (particles, translucent entities).
 void capture_sky(GLint x, GLint y, GLsizei w, GLsizei h);
+
+// The pack's own sky (`#prisma sky`), painted over Luanti's right after
+// capture_sky(), before the world: what is translucent then mixes with it.
+bool has_sky();
+void render_sky(const GameState &state, GLint x, GLint y, GLsizei w, GLsizei h);
 
 // The game deleted a texture: forget it if Prisma was drawing into it.
 void on_texture_deleted(GLuint texture);

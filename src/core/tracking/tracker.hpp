@@ -131,6 +131,8 @@ GLuint element_buffer();                    // of the bound vertex array
 // deletion). 0 = unknown buffer. Lets a recorded draw tell whether the data
 // it pointed at is still there.
 unsigned long long buffer_generation(GLuint buffer);
+// What is bound to GL_ARRAY_BUFFER or GL_ELEMENT_ARRAY_BUFFER; 0 for other targets
+GLuint bound_buffer(GLenum target);
 // Bounding box of the positions, if the buffer was uploaded whole with
 // Luanti's usual vertex layout (40-byte vertices, position first).
 bool buffer_bounds(GLuint buffer, float min[3], float max[3]);

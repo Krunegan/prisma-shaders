@@ -26,6 +26,7 @@ struct Request {
 	bool hidden_light = false; // the sky is hidden and the pack lights it itself (state.light_body)
 	int resolution = 2048; // texels per side
 	float distance = 64;   // nodes from the camera to the edge of the map
+	bool glass = true;     // blended nodes cast too, where they are half opaque or more
 	bool gbuffer = false;
 	float gbuffer_distance = 0; // nodes; map blocks farther than this are left out (0: none)
 	bool overhead = false;

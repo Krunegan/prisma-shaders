@@ -143,6 +143,11 @@ static bool world_matrices(GLuint world_program, GameState &s)
 	return true;
 }
 
+bool apply_world_camera(GameState &s, GLuint world_program)
+{
+	return world_matrices(world_program, s);
+}
+
 void track_world_camera(const GameState &s)
 {
 	g_track_known = true;

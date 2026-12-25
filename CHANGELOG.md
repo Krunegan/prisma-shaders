@@ -17,6 +17,25 @@ version, `api` in `pack.toml`.
   `overheadHeight()` and `overheadExposure()`, as it gets the shadow map,
   so snow or wetness can be drawn with the world, only where the sky
   reaches.
+- The world grid (`[world]`): the nodes around the camera in 3D, with their
+  colour, their kind and the light they give off, also behind walls and
+  behind the camera, for passes and Luanti's shaders. Prisma reads it from
+  what Luanti draws.
+- Buffers with a texel for each node of the grid (`world = true`), which
+  compute passes write, for light that spreads through the world. With
+  `#prisma catchup` they are ready when the world appears, and
+  `#prisma group` sets how many nodes each work group takes care of.
+- `game = true` in a buffer: Luanti's shaders can read it too.
+- `#prisma sky`: a pass that paints the pack's own sky before the world, so
+  glass, water and particles mix with it.
+- `glass = false` in `[shadows]` leaves stained glass out of the shadow map.
+- A choice option can set several numeric settings, each with a number for
+  each of its values: `resolution = ["profile", 1024, 2048, 4096]`.
+- A choice option with `define = false` keeps its constants, such as
+  `QUALITY_HIGH`, to compare with its value in the `options` uniform:
+  changing it recompiles nothing.
+- For unattended tests, in `[debug]` of `prisma.ini`: `capture_ms`,
+  `capture_every_ms` and `try`, which shows other values of the options.
 
 ### Fixed
 

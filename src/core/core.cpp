@@ -17,6 +17,7 @@
 #include "common/log.hpp"
 #include "core/ui/overlay.hpp"
 #include "core/render/pipeline.hpp"
+#include "core/render/voxels.hpp"
 #include "core/platform/platform.hpp"
 #include "core/tracking/tracker.hpp"
 #include "common/util.hpp"
@@ -54,6 +55,7 @@ void start()
 	trace::init(out_dir);
 	pipeline::init(base);
 	frame::init(ini);
+	voxels::init(ini);
 
 	overlay::init(game_dir / "fonts");
 	hooks::set_modern_context(ini::get_int(ini, "prisma", "modern_context", 1) != 0);

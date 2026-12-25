@@ -36,7 +36,7 @@ const fs::path &library_dir()
 bool is_builtin_sampler(const std::string &name)
 {
 	static const char *names[] = {"colorTex", "depthTex", "skyTex", "shadowTex", "shadowTexPrev", "gbufferTex",
-		"gbufferLightTex", "gbufferMaterialTex", "overheadTex"};
+		"gbufferLightTex", "gbufferMaterialTex", "overheadTex", "worldTex", "worldLightTex"};
 	for (const char *n : names)
 		if (name == n)
 			return true;
@@ -78,6 +78,9 @@ struct Preprocessor {
 	std::string *target = nullptr; // passes: `#prisma target <buffer>` in the pass file itself
 	std::vector<std::string> *chain = nullptr; // passes: `#prisma chain a b c ...`
 	bool *fallback = nullptr; // passes: `#prisma fallback`
+	int *group = nullptr;     // passes: `#prisma group x y z`
+	bool *sky = nullptr;      // passes: `#prisma sky`
+	int *catchup = nullptr;   // passes: `#prisma catchup N`
 
 	std::string display(const fs::path &p) const
 	{
@@ -212,6 +215,36 @@ struct Preprocessor {
 				out += "// " + line + "\n";
 				continue;
 			}
+			if (sky && stack.size() == 1 && body.starts_with("#prisma sky")) {
+				*sky = true;
+				out += "// " + line + "\n";
+				continue;
+			}
+			if (catchup && stack.size() == 1 && body.starts_with("#prisma catchup")) {
+				std::istringstream number_{std::string(body.substr(15))};
+				if (!(number_ >> *catchup) || *catchup < 1 || *catchup > 256) {
+					*catchup = 0;
+					errors->push_back(display(file) + ":" + std::to_string(number) +
+						": #prisma catchup needs a number from 1 to 256");
+				}
+				out += "// " + line + "\n";
+				continue;
+			}
+			if (group && stack.size() == 1 && body.starts_with("#prisma group")) {
+				std::istringstream numbers{std::string(body.substr(13))};
+				int n[3] = {1, 1, 1};
+				bool ok = (bool)(numbers >> n[0] >> n[1]);
+				numbers >> n[2];
+				for (int k = 0; k < 3; k++)
+					ok &= n[k] >= 1 && n[k] <= 1024;
+				if (ok)
+					std::copy(n, n + 3, group);
+				else
+					errors->push_back(display(file) + ":" + std::to_string(number) +
+						": #prisma group needs two or three numbers from 1 to 1024");
+				out += "// " + line + "\n";
+				continue;
+			}
 			// The header already declares the version; keep line numbers intact.
 			if (body.starts_with("#version")) {
 				out += "// " + line + "\n";
@@ -340,8 +373,14 @@ static void read_manifest(const fs::path &root, Pack &pack)
 			out = {v->num, ""};
 		else if (v->type == toml::Value::String)
 			out = {0, v->str}; // checked once the options are read
-		else
-			pack.errors.push_back("pack.toml: " + key + " must be a number or the name of an option");
+		else if (v->type == toml::Value::Array && v->items.size() > 1 && v->items[0].type == toml::Value::String &&
+				std::all_of(v->items.begin() + 1, v->items.end(), [](const auto &n) { return n.type == toml::Value::Number; })) {
+			out = {0, v->items[0].str};
+			for (size_t i = 1; i < v->items.size(); i++)
+				out.numbers.push_back(v->items[i].num);
+		} else
+			pack.errors.push_back("pack.toml: " + key + " must be a number, the name of an option, or a list with the "
+				"name of a choice option and a number for each of its values");
 	};
 	bool has_shadow_table = false;
 	for (const std::string &key : doc.order)
@@ -351,6 +390,12 @@ static void read_manifest(const fs::path &root, Pack &pack)
 		pack.shadows = !enabled || (enabled->type == toml::Value::Bool && enabled->boolean);
 		setting("shadows.resolution", pack.shadow_resolution);
 		setting("shadows.distance", pack.shadow_distance);
+		if (const toml::Value *v = doc.get("shadows.glass")) {
+			if (v->type == toml::Value::Bool)
+				pack.shadow_glass = v->boolean;
+			else
+				pack.errors.push_back("pack.toml: shadows.glass must be true or false");
+		}
 		if (const toml::Value *v = doc.get("shadows.hidden_sky_light")) {
 			bool ok = v->type == toml::Value::Array && v->items.size() == 3;
 			for (size_t i = 0; ok && i < 3; i++)
@@ -380,6 +425,15 @@ static void read_manifest(const fs::path &root, Pack &pack)
 		pack.overhead = !enabled || (enabled->type == toml::Value::Bool && enabled->boolean);
 		setting("overhead.resolution", pack.overhead_resolution);
 		setting("overhead.distance", pack.overhead_distance);
+	}
+	bool has_world_table = false;
+	for (const std::string &key : doc.order)
+		has_world_table |= key.starts_with("world.");
+	if (has_world_table) {
+		const toml::Value *enabled = doc.get("world.enabled");
+		pack.world = !enabled || (enabled->type == toml::Value::Bool && enabled->boolean);
+		setting("world.width", pack.world_width);
+		setting("world.height", pack.world_height);
 	}
 	if (const toml::Value *v = doc.get("gbuffer"); v && v->type == toml::Value::Bool)
 		pack.gbuffer = v->boolean;
@@ -432,7 +486,13 @@ static void read_manifest(const fs::path &root, Pack &pack)
 		b.linear = str(prefix + "filter", "linear") != "nearest";
 		if (const toml::Value *v = doc.get(prefix + "mipmaps"); v && v->type == toml::Value::Bool)
 			b.mipmaps = v->boolean;
-		if (b.format != "rgba8" && b.format != "rgba16f" && b.format != "rgba32f")
+		if (const toml::Value *v = doc.get(prefix + "world"); v && v->type == toml::Value::Bool)
+			b.world = v->boolean;
+		if (const toml::Value *v = doc.get(prefix + "game"); v && v->type == toml::Value::Bool)
+			b.game = v->boolean && !b.world;
+		if (b.world && (doc.get(prefix + "size") || doc.get(prefix + "scale") || b.mipmaps))
+			pack.errors.push_back(where + "with world = true it has the size of [world], and no mipmaps");
+		else if (b.format != "rgba8" && b.format != "rgba16f" && b.format != "rgba32f")
 			pack.errors.push_back(where + "format must be rgba8, rgba16f or rgba32f");
 		else if (b.scale <= 0 || b.scale > 4 || b.width < 0 || b.height < 0 || b.width > 8192 || b.height > 8192)
 			pack.errors.push_back(where + "size out of range");
@@ -441,6 +501,14 @@ static void read_manifest(const fs::path &root, Pack &pack)
 	}
 	if (pack.buffers.size() > 11)
 		pack.errors.push_back("pack.toml: at most 11 buffers");
+	if (std::count_if(pack.buffers.begin(), pack.buffers.end(), [](const Buffer &b) { return b.world; }) >
+			api::WORLD_BUFFERS)
+		pack.errors.push_back("pack.toml: at most " + std::to_string(api::WORLD_BUFFERS) +
+			" buffers with world = true");
+	if (std::count_if(pack.buffers.begin(), pack.buffers.end(), [](const Buffer &b) { return b.game; }) >
+			api::GAME_BUFFERS)
+		pack.errors.push_back("pack.toml: at most " + std::to_string(api::GAME_BUFFERS) +
+			" buffers with game = true");
 
 	// Sounds, driven by the texels of one of the buffers
 	pack.sound_buffer = str("sound_buffer");
@@ -588,7 +656,7 @@ static void read_manifest(const fs::path &root, Pack &pack)
 	}
 
 	for (const Setting *s : {&pack.shadow_resolution, &pack.shadow_distance, &pack.overhead_resolution,
-			 &pack.overhead_distance, &pack.gbuffer_distance}) {
+			 &pack.overhead_distance, &pack.gbuffer_distance, &pack.world_width, &pack.world_height}) {
 		if (s->option.empty())
 			continue;
 		const OptionDef *found = nullptr;
@@ -596,9 +664,16 @@ static void read_manifest(const fs::path &root, Pack &pack)
 			if (o.id == s->option)
 				found = &o;
 		const char *table = s == &pack.overhead_resolution || s == &pack.overhead_distance ? "[overhead]"
-			: s == &pack.gbuffer_distance ? "gbuffer_distance" : "[shadows]";
+			: s == &pack.gbuffer_distance ? "gbuffer_distance"
+			: s == &pack.world_width || s == &pack.world_height ? "[world]" : "[shadows]";
 		if (!found) {
 			pack.errors.push_back(std::string("pack.toml: ") + table + " uses option \"" + s->option + "\", which does not exist");
+			continue;
+		}
+		if (!s->numbers.empty()) {
+			if (found->type != OptionDef::Choice || found->values.size() != s->numbers.size())
+				pack.errors.push_back(std::string("pack.toml: ") + table + " gives option \"" + s->option + "\" " +
+					std::to_string(s->numbers.size()) + " numbers: it must be a choice with as many values");
 			continue;
 		}
 		// A choice stands for a number through numbers = [...] or its values' text
@@ -635,10 +710,11 @@ Pack load(const fs::path &dir)
 	std::sort(pass_files.begin(), pass_files.end());
 
 	auto preprocess = [&](const fs::path &file, std::vector<std::string> first_files, std::string *target = nullptr,
-						  std::vector<std::string> *chain = nullptr, bool *fallback = nullptr) {
+						  std::vector<std::string> *chain = nullptr, bool *fallback = nullptr, int *group = nullptr,
+						  bool *sky = nullptr, int *catchup = nullptr) {
 		Code c;
 		c.files = std::move(first_files);
-		Preprocessor pp{root, &c.files, &pack.errors, {}, target, chain, fallback};
+		Preprocessor pp{root, &c.files, &pack.errors, {}, target, chain, fallback, group, sky, catchup};
 		c.code = pp.run(file);
 		return c;
 	};
@@ -648,13 +724,21 @@ Pack load(const fs::path &dir)
 				return true;
 		return false;
 	};
+	auto is_world_buffer = [&](const std::string &id) {
+		return std::any_of(pack.buffers.begin(), pack.buffers.end(),
+			[&](const Buffer &b) { return b.id == id && b.world; });
+	};
+	for (const Buffer &b : pack.buffers)
+		if (b.world && !pack.world)
+			pack.errors.push_back("pack.toml, buffer " + b.id + ": world = true needs the table [world]");
 
 	for (const fs::path &f : pass_files) {
 		Pass pass;
 		std::vector<std::string> chain;
 		pass.name = to_utf8(f.filename());
 		pass.compute = f.extension() == ".comp";
-		pass.code = preprocess(f, {"<Prisma header>"}, &pass.target, &chain, &pass.fallback);
+		pass.code = preprocess(f, {"<Prisma header>"}, &pass.target, &chain, &pass.fallback, pass.group, &pass.sky,
+			&pass.catchup);
 		if (!pass.target.empty() && !is_buffer(pass.target))
 			pack.errors.push_back(pass.name + ": #prisma target " + pass.target + ": there is no [buffers." +
 				pass.target + "] in pack.toml");
@@ -663,6 +747,15 @@ Pack load(const fs::path &dir)
 				"<buffer> (and no #prisma chain or #prisma fallback)");
 			continue;
 		}
+		if (pass.sky && (pass.compute || !pass.target.empty() || !chain.empty())) {
+			pack.errors.push_back(pass.name + ": #prisma sky is for a .frag that writes to the scene (without "
+				"#prisma target or #prisma chain)");
+			continue;
+		}
+		if (pass.catchup && !is_world_buffer(pass.target))
+			pack.errors.push_back(pass.name + ": #prisma catchup is for a .comp that writes to a buffer with world = true");
+		if (!pass.compute && is_world_buffer(pass.target))
+			pack.errors.push_back(pass.name + ": " + pass.target + " has world = true: only a .comp can write it");
 		if (chain.empty()) {
 			pack.passes.push_back(std::move(pass));
 			continue;
@@ -682,7 +775,7 @@ Pack load(const fs::path &dir)
 			ok = false;
 		}
 		for (size_t i = 0; i < chain.size() && ok; i++) {
-			if (is_buffer(chain[i]) || (i == 0 && is_builtin_sampler(chain[i])))
+			if ((is_buffer(chain[i]) && !is_world_buffer(chain[i])) || (i == 0 && is_builtin_sampler(chain[i])))
 				continue;
 			pack.errors.push_back(where + chain[i] + (i == 0 ? " is neither a pack buffer nor a Prisma texture "
 				"(colorTex, depthTex...)" : " is not a pack buffer (steps only write to [buffers.*])"));

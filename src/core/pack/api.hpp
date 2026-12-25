@@ -24,10 +24,19 @@ extern const char *const GLSL;
 // the overhead map's (overheadHeight...). For passes and for the fragment
 // stage of game shaders (it uses gl_FragCoord).
 extern const char *const SHADOW_GLSL;
+// GLSL: the world grid's samplers and lookups (worldColor, worldLight...)
+extern const char *const WORLD_GLSL;
 
 // Texture units the shadow maps and the overhead map are bound to for game
 // shaders: Luanti's own materials use the first few
 constexpr int OVERHEAD_UNIT = 13, SHADOW_UNIT = 14, SHADOW_PREV_UNIT = 15;
+// And those of the world grid and the pack's buffers with world = true, the
+// same for passes and for game shaders: Luanti has no 3D textures, so they
+// stay bound
+constexpr int WORLD_UNIT = 20, WORLD_LIGHT_UNIT = 21, WORLD_BUFFER_UNIT = 22;
+constexpr int WORLD_BUFFERS = 5; // how many a pack may have
+// The pack's 2D buffers that game shaders read (game = true)
+constexpr int GAME_BUFFER_UNIT = WORLD_BUFFER_UNIT + WORLD_BUFFERS, GAME_BUFFERS = 3;
 
 enum Field {
 	F_viewMatrix,
@@ -65,6 +74,11 @@ enum Field {
 	F_overheadDistance,
 	F_overheadDepthRange,
 	F_overheadMapSize,
+	F_worldAvailable,
+	F_worldOrigin,
+	F_prevWorldOrigin,
+	F_worldSize,
+	F_worldAge,
 	F_viewSize,
 	F_texelSize,
 	F_frameTime,

@@ -50,6 +50,14 @@ struct PrismaState {
 	float overheadDepthRange;     // nodes between depth 0 (above) and depth 1 (below)
 	vec2 overheadMapSize;         // texels
 
+	// Prisma's world grid (pack.toml [world]): the nodes around the camera;
+	// passes read it with worldColor() and worldLight(), see docs/shaderpacks.md
+	bool worldAvailable;
+	vec3 worldOrigin;             // its lowest node, absolute (whole numbers)
+	vec3 prevWorldOrigin;         // the same, the last time the passes ran
+	vec3 worldSize;               // nodes
+	float worldAge;               // times that passes with `#prisma catchup` have run since the grid began
+
 	vec2 viewSize;               // pixels
 	vec2 texelSize;               // 1 / viewSize
 	float frameTime;              // seconds since the previous frame

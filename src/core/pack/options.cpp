@@ -85,18 +85,19 @@ static void rebuild_glsl()
 	std::string members, defines;
 	for (size_t i = 0; i < g_defs.size(); i++) {
 		const pack::OptionDef &d = g_defs[i];
+		std::string name = d.id;
+		std::transform(name.begin(), name.end(), name.begin(), [](char c) { return (char)std::toupper(c); });
+		if (d.type == pack::OptionDef::Choice)
+			for (size_t k = 0; k < d.values.size(); k++) {
+				// e.g. CALIDAD_ALTA 2, to write #if CALIDAD == CALIDAD_ALTA, or
+				// options.calidad == CALIDAD_ALTA if it is a uniform
+				std::string v;
+				for (char c : d.values[k])
+					v += std::isalnum((unsigned char)c) ? (char)std::toupper(c) : '_';
+				defines += "#define " + name + "_" + v + " " + std::to_string(k) + "\n";
+			}
 		if (d.define) {
-			std::string name = d.id;
-			std::transform(name.begin(), name.end(), name.begin(), [](char c) { return (char)std::toupper(c); });
 			defines += "#define " + name + " " + number(g_values[i], is_integer(d)) + "\n";
-			if (d.type == pack::OptionDef::Choice)
-				for (size_t k = 0; k < d.values.size(); k++) {
-					// e.g. CALIDAD_ALTA 2, to write #if CALIDAD == CALIDAD_ALTA
-					std::string v;
-					for (char c : d.values[k])
-						v += std::isalnum((unsigned char)c) ? (char)std::toupper(c) : '_';
-					defines += "#define " + name + "_" + v + " " + std::to_string(k) + "\n";
-				}
 		} else {
 			const char *type = d.type == pack::OptionDef::Float ? "float" :
 				d.type == pack::OptionDef::Bool ? "bool" : "int";

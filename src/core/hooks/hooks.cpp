@@ -11,6 +11,7 @@
 #include "core/render/pipeline.hpp"
 #include "core/platform/platform.hpp"
 #include "core/render/screen.hpp"
+#include "core/render/voxels.hpp"
 #include "core/hooks/sdl.hpp"
 #include "core/tracking/tracker.hpp"
 
@@ -272,6 +273,7 @@ static void APIENTRY hk_glDeleteTextures(GLsizei n, const GLuint *textures)
 	for (GLsizei i = 0; i < n; i++) {
 		tracker::on_delete_texture(textures[i]);
 		pipeline::on_texture_deleted(textures[i]);
+		voxels::on_delete_texture(textures[i]);
 	}
 	REAL(o_glDeleteTextures)(n, textures);
 }
@@ -675,6 +677,7 @@ static void APIENTRY hk_glBufferData(GLenum target, GLsizeiptr size, const void 
 {
 	HOOK_COST;
 	tracker::on_buffer_data(target, size, data, usage, false);
+	voxels::on_upload(target, size, data, false);
 	REAL(o_glBufferData)(target, size, data, usage);
 }
 
@@ -682,14 +685,17 @@ static void APIENTRY hk_glBufferSubData(GLenum target, GLintptr offset, GLsizeip
 {
 	HOOK_COST;
 	tracker::on_buffer_data(target, size, data, 0, true);
+	voxels::on_upload(target, size, data, true);
 	REAL(o_glBufferSubData)(target, offset, size, data);
 }
 
 static void APIENTRY hk_glDeleteBuffers(GLsizei n, const GLuint *buffers)
 {
 	HOOK_COST;
-	for (GLsizei i = 0; i < n; i++)
+	for (GLsizei i = 0; i < n; i++) {
 		tracker::on_delete_buffer(buffers[i]);
+		voxels::on_delete_buffer(buffers[i]);
+	}
 	REAL(o_glDeleteBuffers)(n, buffers);
 }
 

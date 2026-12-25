@@ -80,6 +80,27 @@ struct Program {
 				gl::Uniform1i(overhead, api::OVERHEAD_UNIT);
 			gl::UseProgram(current);
 		}
+		// And those of the 3D textures and of the pack's buffers at theirs,
+		// where the passes leave them bound
+		std::vector<std::pair<std::string, int>> samplers;
+		if (g_pack && g_pack->world)
+			samplers = {{"worldTex", api::WORLD_UNIT}, {"worldLightTex", api::WORLD_LIGHT_UNIT}};
+		if (g_pack) {
+			int world_unit = api::WORLD_BUFFER_UNIT, game_unit = api::GAME_BUFFER_UNIT;
+			for (const pack::Buffer &b : g_pack->buffers)
+				if (b.world || b.game)
+					samplers.push_back({b.id, b.world ? world_unit++ : game_unit++});
+		}
+		if (!samplers.empty()) {
+			GLint current = 0;
+			gl::GetIntegerv(GL_CURRENT_PROGRAM, &current);
+			for (const auto &[name, at] : samplers)
+				if (GLint loc = gl::GetUniformLocation(program, name.c_str()); loc >= 0) {
+					gl::UseProgram(program);
+					gl::Uniform1i(loc, at);
+				}
+			gl::UseProgram((GLuint)current);
+		}
 		stamp = ~0ull;
 	}
 };

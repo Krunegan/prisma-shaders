@@ -692,7 +692,7 @@ static void draw_shadow_maps(const Request &r, GameState &s)
 	// Water lets the sunlight through: with it in the map, everything under
 	// a lake would be in its shadow (and the shadows of trees on the bottom lost).
 	g_draws.erase(std::remove_if(g_draws.begin(), g_draws.end(),
-					  [](const geometry::Draw *d) { return d->object || d->liquid; }),
+					  [&](const geometry::Draw *d) { return d->object || d->liquid || (d->transparent && !r.glass); }),
 		g_draws.end());
 	// The terrain each final map was last copied from in full, and the
 	// texels the entities drawn on it since then cover.

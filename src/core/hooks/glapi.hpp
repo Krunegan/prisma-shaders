@@ -127,7 +127,12 @@
 	X(const GLubyte *, GetStringi, (GLenum, GLuint)) \
 	X(void, DispatchCompute, (GLuint, GLuint, GLuint)) \
 	X(void, MemoryBarrier, (GLbitfield)) \
-	X(void, BindImageTexture, (GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum))
+	X(void, BindImageTexture, (GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum)) \
+	X(void, TexImage3D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) \
+	X(void, TexSubImage3D, (GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
+	X(void, GetBufferSubData, (GLenum, GLintptr, GLsizeiptr, void *)) \
+	X(void, GetTexLevelParameteriv, (GLenum, GLint, GLenum, GLint *)) \
+	X(void, GetTexImage, (GLenum, GLint, GLenum, GLenum, void *))
 
 namespace prisma::gl {
 

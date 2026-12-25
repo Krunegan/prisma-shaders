@@ -60,6 +60,15 @@ struct GameState {
 	float overhead_depth_range = 1; // nodes between depth 0 and 1
 	int overhead_size = 0;         // texels per side
 
+	// Prisma's world grid (voxels.cpp): the nodes around the camera
+	bool world_available = false;
+	Vec3 world_origin;             // its lowest node, absolute
+	Vec3 prev_world_origin;        // the same, the last time the passes ran
+	Vec3 world_size;               // nodes
+	float world_age = 0;           // how many times passes that catch up have run since it began
+	int world_runs = 1;            // how many times they run this frame
+	int world_turn = 0;            // and how many they had run before it
+
 	int width = 0, height = 0;
 	float time = 0, frame_time = 0; // seconds
 	int frame = 0;
@@ -85,6 +94,9 @@ bool sky_camera_position(Vec3 &camera, Vec3 &offset);
 // projection with the sky's (see geometry::sky_camera) and, if known, the
 // camera position. False (nothing changed) if the matrices are unusable.
 bool apply_sky_camera(GameState &state, const float *wv, const float *wvp, const Vec3 *camera_pos);
+
+// The same with the camera of the world program about to draw
+bool apply_world_camera(GameState &state, GLuint world_program);
 
 // Remembers this frame's matrices as the "previous" ones for the next frame.
 void end_state_frame(const GameState &state);

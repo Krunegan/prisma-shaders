@@ -25,11 +25,11 @@ const char *const VERTEX = embedded::pass_vert;
 // The declarations, without #version and the #defines that only Prisma sets
 static std::string declarations(const std::vector<pack::Buffer> &buffers)
 {
-	std::string out = api::GLSL + options::glsl() + k_pass_header + api::SHADOW_GLSL;
+	std::string out = api::GLSL + options::glsl() + k_pass_header + api::SHADOW_GLSL + api::WORLD_GLSL;
 	if (!buffers.empty()) {
 		out += "\n// ---- Buffers of the pack (pack.toml [buffers.*]) ----\n";
 		for (const pack::Buffer &b : buffers)
-			out += "uniform sampler2D " + b.id + ";\n";
+			out += (b.world ? "uniform sampler3D " : "uniform sampler2D ") + b.id + ";\n";
 	}
 	return out;
 }
@@ -55,17 +55,21 @@ static const char *image_format(const std::string &format)
 std::string compute_header(bool depth_zero_to_one, const std::vector<pack::Buffer> &buffers, const pack::Pass &pass)
 {
 	std::string format = "rgba16f";
+	bool world = false;
 	for (const pack::Buffer &b : buffers)
-		if (b.id == pass.target)
+		if (b.id == pass.target) {
 			format = image_format(b.format);
+			world = b.world;
+		}
 	// The helpers that use gl_FragCoord (the shadow lookup's noise) get the
 	// centre of this invocation's pixel instead
 	std::string out = "#version 430\n" + defines(depth_zero_to_one, true) +
 		"#define gl_FragCoord vec4(vec2(gl_GlobalInvocationID.xy) + 0.5, 0.0, 1.0)\n" + declarations(buffers);
-	out += replace(embedded::compute_glsl, "@IMAGE_FORMAT@", format);
-	// Workgroups of 8x8 unless the pass says otherwise
+	out += replace(world ? embedded::compute_world_glsl : embedded::compute_glsl, "@IMAGE_FORMAT@", format);
+	// Workgroups of 8x8 (4x4x4 nodes) unless the pass says otherwise
 	if (pass.code.code.find("local_size_x") == std::string::npos)
-		out += "layout(local_size_x = 8, local_size_y = 8) in;\n";
+		out += world ? "layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;\n"
+					 : "layout(local_size_x = 8, local_size_y = 8) in;\n";
 	return out;
 }
 

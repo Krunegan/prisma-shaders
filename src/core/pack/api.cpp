@@ -10,6 +10,7 @@ namespace prisma::api {
 
 const char *const GLSL = embedded::api_glsl;
 const char *const SHADOW_GLSL = embedded::shadows_glsl;
+const char *const WORLD_GLSL = embedded::world_glsl;
 
 static const char *const k_names[F_COUNT] = {
 	"viewMatrix", "viewMatrixInverse", "projectionMatrix", "projectionMatrixInverse", "prevViewMatrix",
@@ -17,6 +18,7 @@ static const char *const k_names[F_COUNT] = {
 	"moonDirection", "lightDirection", "timeOfDay", "skyHidden", "dayLight", "fogColor", "fogDistance", "fogShading", "cloudColor", "liquidColor",
 	"nearPlane", "farPlane", "shadowAvailable", "shadowMatrix", "shadowMatrixPrev", "shadowBlend", "shadowDistance", "shadowDepthRange", "shadowMapSize",
 	"overheadAvailable", "overheadMatrix", "overheadDistance", "overheadDepthRange", "overheadMapSize",
+	"worldAvailable", "worldOrigin", "prevWorldOrigin", "worldSize", "worldAge",
 	"viewSize", "texelSize", "frameTime", "frameTimeCounter", "animationTimer", "frameCounter",
 };
 
@@ -92,6 +94,11 @@ void upload(const Locations &l, const GameState &s)
 	f1(F_overheadDistance, s.overhead_distance);
 	f1(F_overheadDepthRange, s.overhead_depth_range);
 	v2(F_overheadMapSize, (float)s.overhead_size, (float)s.overhead_size);
+	i1(F_worldAvailable, s.world_available ? 1 : 0);
+	v3(F_worldOrigin, s.world_origin);
+	v3(F_prevWorldOrigin, s.prev_world_origin);
+	v3(F_worldSize, s.world_size);
+	f1(F_worldAge, s.world_age);
 	v2(F_viewSize, (float)s.width, (float)s.height);
 	v2(F_texelSize, s.width > 0 ? 1.f / s.width : 0.f, s.height > 0 ? 1.f / s.height : 0.f);
 	f1(F_frameTime, s.frame_time);

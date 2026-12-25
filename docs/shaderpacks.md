@@ -73,6 +73,10 @@ distance = 64
 resolution = 1024
 distance = 64
 
+[world]
+width = 128
+height = 64
+
 [buffers.glow]
 scale = 0.5
 format = "rgba16f"
@@ -136,7 +140,8 @@ value is an error.
 requires = ["shadows"]
 ```
 
-`[shadows]`, `[overhead]`, and `[buffers.<name>]` declare Prisma resources.
+`[shadows]`, `[overhead]`, `[world]`, and `[buffers.<name>]` declare Prisma
+resources.
 The numeric settings `resolution` and `distance`, and `gbuffer_distance`
 (see "G-buffer"), may also reference an option by name, for example
 `distance = "shadow_distance"`. A choice option gives the number of its
@@ -153,6 +158,15 @@ values = ["potato", "low", "high"]
 numbers = [64, 0, 0]   # what each value stands for where a number is read
 ```
 
+One choice can also set several of them, each with numbers of its own: a list
+with the option's name and then a number for each of its values.
+
+```toml
+[shadows]
+resolution = ["profile", 1024, 2048, 4096]
+distance = ["profile", 32, 64, 128]
+```
+
 ### Options
 
 Supported types are `float`, `int`, `bool`, and `choice`. Use `label`,
@@ -166,6 +180,12 @@ Scalar options are exposed as fields on the `options` uniform, for example
 uppercase GLSL defines and trigger recompilation when changed. Choice values
 are represented by their index; generated constants use the option name and
 choice value, such as `QUALITY_HIGH`.
+
+A choice with `define = false` is an `int` on the `options` uniform instead,
+compared with the same constants: `options.quality == QUALITY_HIGH`. Nothing is
+recompiled when it changes, which matters for a pack that changes Luanti's
+shaders (`game/`): there are about 20 programs, and the driver may take several
+seconds with them.
 
 Prisma saves the player's values by option id, and choices by the name of the
 value, so reordering `values` keeps the player's selection. A saved value that
@@ -217,6 +237,10 @@ bool gbufferCovered(vec2 uv);
 int gbufferMaterial(vec2 uv);
 float overheadHeight(vec3 playerPos);
 float overheadExposure(vec3 playerPos, float margin);
+ivec3 worldCellAt(vec3 playerPos);
+bool worldInside(ivec3 cell);
+vec3 worldColor(ivec3 cell, out int kind);
+vec4 worldLight(ivec3 cell);
 ```
 
 Check `prisma.shadowAvailable` and `prisma.overheadAvailable` before sampling
@@ -245,7 +269,7 @@ The `prisma` uniform exposes the following fields:
 | `cameraPosition`, `prevCameraPosition` | `vec3` | Current and previous absolute camera positions |
 | `cameraOffset` | `vec3` | Luanti render-space origin in nodes |
 | `sunAvailable` | `bool` | Whether a sun direction is available |
-| `sunDirection`, `moonDirection`, `lightDirection` | `vec3` | Unit vectors in world space |
+| `sunDirection`, `moonDirection`, `lightDirection` | `vec3` | Unit vectors in world space. `lightDirection` is towards the one that casts the shadows, as the shadow maps have it: near the sun's or the moon's, never the same to the last decimal, so tell them apart with `dot(lightDirection, sunDirection) > 0.0` |
 | `timeOfDay` | `float` | 0..1, where 0.5 is noon; -1 if unknown |
 | `skyHidden` | `bool` | The game has hidden the sky (another dimension, a realm underground): Luanti draws no sun, moon or stars. `sunAvailable` is then false. See below |
 | `dayLight`, `fogColor` | `vec3` | Luanti daylight and fog colors |
@@ -263,6 +287,10 @@ The `prisma` uniform exposes the following fields:
 | `overheadMatrix` | `mat4` | Player-space to overhead-map transform |
 | `overheadDistance`, `overheadDepthRange` | `float` | Overhead map extent and depth range in nodes |
 | `overheadMapSize` | `vec2` | Overhead map dimensions in texels |
+| `worldAvailable` | `bool` | Whether the world grid is available |
+| `worldOrigin`, `worldSize` | `vec3` | Lowest node of the world grid (absolute) and its size in nodes |
+| `worldAge` | `float` | Runs of the passes with `#prisma catchup` since the world grid began |
+| `prevWorldOrigin` | `vec3` | `worldOrigin` the last time the passes ran |
 | `viewSize`, `texelSize` | `vec2` | Scene dimensions in pixels and their inverse |
 | `frameTime`, `frameTimeCounter`, `animationTimer` | `float` | Frame duration and elapsed timers in seconds |
 | `frameCounter` | `int` | Frame number |
@@ -314,6 +342,11 @@ shadow map under a hidden sky.
 [shadows]
 hidden_sky_light = [0.9, 0.1, 0.4]   # a light low on the horizon
 ```
+
+Glass that Luanti draws blended, such as stained glass, casts a shadow where
+its texture is at least half opaque. A pack that lets the light through it in
+another way, in the colour of the glass, leaves it out of the map with
+`glass = false` in `[shadows]`.
 
 Set `enabled = false` in `[shadows]` to keep the section but not request the
 map; the same works in `[overhead]`.
@@ -376,6 +409,92 @@ The map is refreshed as the camera moves and periodically while stationary.
 Passes and the fragment stage of Luanti's shaders (see "Luanti shader
 changes") read it with `overheadHeight()` and `overheadExposure()`.
 
+### World grid
+
+Declare `[world]` to request the nodes around the camera as a 3D grid, one
+cell per node, that passes can follow light through: also behind walls and
+behind the camera. `width` (both horizontal sides, up to 256) and `height` (up
+to 256) are in nodes, in steps of 16; the default is 128 by 64.
+
+- `worldColor(cell, kind)` returns the node's average colour (linear) and its
+  kind: `PRISMA_CELL_EMPTY`, `_SOLID` (a whole opaque cube), `_SLAB` (part of a
+  node with a whole side: slabs, stairs, doors), `_PARTIAL` (plants, torches,
+  fences), `_LEAVES`, `_TRANSLUCENT` (glass), or `_LIQUID`.
+- `worldKindOf(texel)` and `worldDarkOf(texel)` read a texel of `worldTex` that
+  a pass fetched itself (`texelFetch(worldTex, worldTexel(cell), 0)`): its
+  kind, and whether the 16×16×16 nodes it is among get no light from the sky.
+  Start no sunlight where it is dark: down in a cave the grid has holes where
+  nobody has looked yet.
+- `worldEndsOf(texel)` tells whether a liquid has something else right below it.
+  Luanti only draws the outside of water, so the nodes under a surface read
+  `PRISMA_CELL_EMPTY`; with this, a pack can tell them from the air under a fall.
+- `worldLight(cell)` returns the colour of the light the node gives off
+  (linear) and its `light_source`, from 0 to 14. Luanti has no colour for it:
+  Prisma takes that of the brightest texels of all the node's faces together,
+  where those with a colour count more than white ones, and the middle of the
+  texture more than its edge. With `paramtype2 = "color"` the palette's colour
+  is counted too, and dark ones pass for weaker lamps.
+
+Cells are absolute node coordinates: `worldCellAt(playerPos)` converts a
+player-space position. Prisma reads the grid from the meshes Luanti draws, so
+parts of the world the player has not looked at yet are empty, and so are
+nodes with no visible face. Which nodes give light is worked out from the
+light in their vertices, assuming Luanti's default `lighting_*` settings; with
+smooth lighting, levels below 5 are often missed.
+
+#### Light and other values for every node
+
+A buffer with `world = true` is a 3D texture with one texel for each node of
+the grid, so that a pack can work something out for the world itself, such as
+light that spreads and that walls stop:
+
+```toml
+[world]
+width = 128
+height = 64
+
+[buffers.lightField]
+world = true
+format = "rgba16f"
+```
+
+It takes the size of `[world]`, so `size`, `scale` and `mipmaps` don't apply. A
+pack may have up to 5. Its sampler is a `sampler3D`, for the passes and also
+for the pack's `game/` shaders, which can so light the world while Luanti draws
+it, without a G-buffer. There it holds what the last frame left in it.
+
+Only compute passes write it. `prismaImage` is an `image3D`, `prismaVoxel` the
+texel of the invocation, and work groups default to 4×4×4. A pass runs in place:
+it can read, with `texelFetch`, the texels it does not write itself.
+
+- `worldCellOf(texel)` returns the node a texel holds, and `worldTexel(cell)`
+  the texel of a node. A node keeps its texel while the camera moves.
+- When the grid moves on, some texels stand for other nodes: those that were
+  not inside the grid at `prisma.prevWorldOrigin`. The pass has to start them
+  again.
+- `worldSample(buffer, position)` reads it smoothly between the centres of the
+  nodes. `position` is absolute, in nodes, as `prismaWorldFromLuanti()` returns
+  it. With zeros in solid nodes, and 1 in the alpha of the others, dividing by
+  the alpha it returns keeps walls from darkening or leaking light. Only in the
+  corner between two walls is the fourth node behind both: rock that Luanti
+  never draws, which the grid takes for lit air. A pack can leave it out by
+  reading the nodes around the point itself.
+- `worldFade(position)` is 1 near the camera and falls to 0 before the edge of
+  the grid, or 0 without a grid.
+
+Light that spreads takes many runs of its pass to get anywhere. With
+`#prisma catchup 24`, a pass that writes to a buffer with `world = true` runs up
+to that many times (256 at most) in one of the first frames of a world, or after
+the player is taken elsewhere, and a few times a frame when new nodes come in
+near the camera, so that nobody sees the light coming in. In such a pass
+`prisma.frameCounter` counts runs, not frames. `prisma.worldAge` is how many
+there have been since the grid began: until there are enough, a pack can use
+Luanti's light instead.
+
+`#prisma group 8 4 4` tells how many pixels or nodes each work group takes care
+of, where it isn't one for each invocation: with a local size of 4×4×4 and one
+of every two nodes in turn, the pass above costs half.
+
 ### Hiding Luanti effects
 
 The optional `hide` list disables effects that the pack replaces. Supported
@@ -412,6 +531,11 @@ Specify the output buffer in the pass file itself, usually at the top:
 The scene remains available as `colorTex`. `texcoord` and `targetSize` refer
 to the selected output.
 
+With `game = true`, the pack's `game/` shaders can read the buffer too, as a
+sampler with the same name. There it holds what the last frame left in it. A
+pack may have up to 3 of these. Those with `world = true` can always be read
+there (see [World grid](#world-grid)).
+
 With `mipmaps = true`, Prisma regenerates the buffer's mip levels after each
 write. Read a selected level with `textureLod()`.
 
@@ -426,6 +550,33 @@ for one step. Chain passes cannot also use `#prisma target`. Prisma defines
 `PRISMA_CHAIN_SOURCE`, `PRISMA_CHAIN_TARGET`, `PRISMA_CHAIN_STEP`, and
 `PRISMA_CHAIN_STEPS` for each step.
 
+### Replacing the sky
+
+A pass with `#prisma sky` paints over Luanti's sky as soon as Luanti has drawn
+it, before the world:
+
+```glsl
+#prisma sky
+
+void main()
+{
+	if (!prisma.sunAvailable) {
+		fragColor = texture(colorTex, texcoord); // Luanti's
+		return;
+	}
+	fragColor = vec4(mySky(eyeDirection(texcoord)), 1.0);
+}
+```
+
+Glass, water and particles drawn later then mix with the pack's sky, and
+nothing has to be added back with `skyOverlay()`. It must be a `.frag` without
+`#prisma target` or `#prisma chain`. `colorTex` and `skyTex` hold Luanti's sky,
+and the pack's buffers and the world grid what the last frame left in them; there
+is no depth, shadow map, or G-buffer yet. For the other passes, `skyTex` is the
+sky the pack has painted. A compute pass can work the sky out into a small
+buffer with `game = true`, for the background, the distance, and the light of
+the world to read.
+
 ## Compute passes
 
 A `passes/*.comp` file runs in alphabetical order and writes to a pack buffer.
@@ -436,7 +587,8 @@ coordinate, and `texcoord` as its normalized center.
 Declare the target with `#prisma target`. Compute passes cannot write directly
 to the scene or use `#prisma chain`. Work groups default to 8×8; custom sizes
 may be set with a GLSL layout declaration. Guard against invocations beyond
-the buffer dimensions.
+the buffer dimensions. For buffers with `world = true`, see
+[World grid](#world-grid).
 
 Provide a fragment pass with `#prisma fallback` to support systems without
 OpenGL 4.3. Prisma uses the fallback only when compute shaders are
@@ -499,6 +651,13 @@ on what is open to the sky, and not under roofs or trees:
 	float open = overheadExposure(player + vNormal * 0.05, 0.3);
 	base.rgb = mix(base.rgb, vec3(0.95), open * smoothstep(0.6, 0.9, vNormal.y));
 ```
+
+A pack that puts its own light in place of Luanti's must keep the node's own
+colour: Luanti multiplies it into the same vertex colour (`inVertexColor`,
+`varColor`) as the light. Minetest Game hardly uses it, but the grass and
+leaves of VoxeLibre and Mineclonia have grey textures and turn grey without
+it. The light has no hue of its own there, so the colour is
+`inVertexColor.rgb` divided by its largest component.
 
 Prefer extensions when possible; replacement shaders must be kept in sync
 with Luanti. Patches depend on exact source text and are skipped if the

@@ -10,7 +10,9 @@
 	                                     `#prisma target <buffer>` writes a buffer
 	                                     instead of the scene; `#prisma chain a b c`
 	                                     runs it once per step (a -> b, b -> c);
-	                                     `#prisma fallback`: only without compute
+	                                     `#prisma fallback`: only without compute;
+	                                     `#prisma sky`: over Luanti's sky, before
+	                                     the world is drawn
 	        passes/NN_name.comp          compute shader writing a buffer (OpenGL 4.3),
 	                                     in the same order as the .frag ones
 	        game/<shader>/...            changes to Luanti's own shaders, where
@@ -54,6 +56,11 @@ struct Pass {
 	std::string target; // buffer it writes; "" = the scene
 	bool compute = false;  // a .comp: runs only where compute shaders are available
 	bool fallback = false; // `#prisma fallback`: runs only where they are not
+	// `#prisma group x y z`: the pixels or nodes each workgroup of a .comp takes
+	// care of, where it isn't one for each invocation; 0 = its local size
+	int group[3] = {};
+	bool sky = false; // `#prisma sky`: paints over Luanti's sky, before the world
+	int catchup = 0; // `#prisma catchup N`: runs up to N times a frame while the world grid is new
 };
 
 
@@ -66,6 +73,8 @@ struct Buffer {
 	std::string format = "rgba16f"; // rgba8, rgba16f, rgba32f
 	bool linear = true;        // filter = "linear" | "nearest"
 	bool mipmaps = false;      // smaller levels rebuilt after each pass that writes it (textureLod)
+	bool world = false;        // a 3D texture instead, with one texel for each node of the world grid
+	bool game = false;         // the pack's game shaders can read it too (those with world = true always can)
 };
 
 struct GameStage {
@@ -105,10 +114,13 @@ struct Sound {
 	int voices = 4;     // one-shots: how many may sound at the same time
 };
 
-// A number written in pack.toml, or the id of an option that holds it.
+// A number written in pack.toml, or the id of an option that holds it. A list
+// ["profile", 64, 128] says what each value of a choice stands for here, so
+// that one option can set several numbers.
 struct Setting {
 	double number = 0;
 	std::string option; // empty: use `number`
+	std::vector<double> numbers{}; // one for each value of `option`, or none
 };
 
 struct Pack {
@@ -121,6 +133,9 @@ struct Pack {
 	// [shadows]: Prisma draws its own shadow map for the passes
 	bool shadows = false;
 	Setting shadow_resolution{2048}, shadow_distance{64};
+	// [shadows] glass = false: blended nodes (stained glass) cast no shadow,
+	// the pack lets the light through them itself
+	bool shadow_glass = true;
 	// [shadows] hidden_sky_light = [x, y, z]: under a sky the game hides,
 	// the pack's own light from this direction (towards it, world axes)
 	bool hidden_sky_light = false;
@@ -133,6 +148,9 @@ struct Pack {
 	// [overhead]: Prisma draws the world from straight above (what is under a roof)
 	bool overhead = false;
 	Setting overhead_resolution{1024}, overhead_distance{64};
+	// [world]: the nodes around the camera as a 3D grid (voxels.hpp)
+	bool world = false;
+	Setting world_width{128}, world_height{64}; // nodes
 	// hide = [...]: Luanti's own clouds, dynamic shadows and post-processing
 	// effects ("bloom", "volumetric_light", "exposure", "tonemapping"), for
 	// packs that replace them

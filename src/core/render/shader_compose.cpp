@@ -295,6 +295,15 @@ Composed compose(GLenum type, const std::string &name, const std::string &luanti
 		out += "#line 1 1\n" + std::string(api::GLSL) + options::glsl();
 		if (type == GL_FRAGMENT_SHADER)
 			out += api::SHADOW_GLSL;
+		if (pack->world) {
+			out += api::WORLD_GLSL;
+			for (const pack::Buffer &b : pack->buffers)
+				if (b.world)
+					out += "uniform sampler3D " + b.id + ";\n";
+		}
+		for (const pack::Buffer &b : pack->buffers)
+			if (b.game)
+				out += "uniform sampler2D " + b.id + ";\n";
 	}
 	std::vector<PatchBlock> blocks;
 	if (patch)

@@ -12,8 +12,10 @@
 #include "core/ui/input.hpp"
 #include "common/log.hpp"
 #include "core/ui/overlay.hpp"
+#include "core/pack/options.hpp"
 #include "core/render/pipeline.hpp"
 #include "core/render/screen.hpp"
+#include "core/render/voxels.hpp"
 #include "core/hooks/sdl.hpp"
 #include "core/tracking/tracker.hpp"
 #include "core/tracking/compat.hpp"
@@ -24,8 +26,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <string>
 #include <vector>
 
 namespace prisma::frame {
@@ -34,6 +38,9 @@ static double g_blink_seconds = 0; // 0 = off
 static bool g_blink_off = false;
 static bool g_open_menu_in_world = false; // [debug] open_menu
 static double g_capture_at = 0;           // [debug] capture = N: seconds; 0 = off
+static double g_capture_every = 0;        // [debug] capture_every_ms = N: and then every N ms
+static std::string g_try;                 // [debug] try = <option>=<number>,...: one after each capture
+static int g_captures = 0;
 static std::filesystem::path g_capture_file;
 
 static unsigned long long g_frame = 0;
@@ -142,10 +149,31 @@ static const GameState *state()
 	g_state_valid = (program && build_state(program, g_width, g_height, g_state)) ||
 		(sky && build_state(0, g_width, g_height, g_state));
 	apply_liquid(g_state);
-	// Game shaders draw before this frame's shadow maps: they get last frame's
+	// Game shaders draw before this frame's maps and world grid: they get
+	// last frame's
 	lighting::previous_shadow(g_state);
 	lighting::previous_overhead(g_state);
+	voxels::previous_world(g_state);
 	return g_state_valid ? &g_state : nullptr;
+}
+
+// The pack's own sky (`#prisma sky`), over Luanti's and under everything that
+// is still to be drawn. state() may have last frame's camera, and a sky one
+// frame late would swim behind the world: this frame's comes from Luanti's own
+// sky or, where it draws none (inside its clouds), from the world about to be
+// drawn.
+static void paint_sky(const GLint vp[4])
+{
+	if (!pipeline::has_sky())
+		return;
+	const GameState *known = state();
+	if (!known)
+		return;
+	GameState s = *known;
+	float wv[16], wvp[16];
+	if (geometry::sky_camera(wv, wvp) ? apply_sky_camera(s, wv, wvp, nullptr)
+			: tracker::current_is_world() && apply_world_camera(s, tracker::current_program()))
+		pipeline::render_sky(s, vp[0], vp[1], vp[2], vp[3]);
 }
 
 static void run()
@@ -181,7 +209,35 @@ static void run()
 			g_state.camera_offset = offset;
 	}
 	apply_liquid(g_state);
+	scene.only_sky = !g_world_drawn && !g_sky_captured;
 	pipeline::render(scene, g_state);
+}
+
+// The next of [debug] try, and the one before as it was
+static void try_next_option()
+{
+	static std::string last;
+	static double before = 0;
+	auto set = [](const std::string &id, double value) {
+		const auto &defs = options::defs();
+		for (size_t i = 0; i < defs.size(); i++)
+			if (defs[i].id == id) {
+				const double old = options::value(i);
+				options::set(i, value);
+				pipeline::options_changed(defs[i].define);
+				return old;
+			}
+		return 0.0;
+	};
+	if (!last.empty())
+		set(last, before);
+	const std::string item = g_try.substr(0, g_try.find(','));
+	g_try.erase(0, item.size() + 1);
+	const size_t is = item.find('=');
+	last = is == std::string::npos ? std::string() : item.substr(0, is);
+	if (!last.empty())
+		before = set(last, std::atof(item.c_str() + is + 1));
+	log::info("Trying %s", item.empty() ? "nothing more" : item.c_str());
 }
 
 void init(const std::filesystem::path &ini)
@@ -195,7 +251,14 @@ void init(const std::filesystem::path &ini)
 	// [debug] capture = N: N seconds after the world appears, the frame as
 	// shown (with Prisma's menu) goes to logs/capture.ppm. For unattended
 	// tests where the window can't be captured from outside.
-	g_capture_at = ini::get_int(ini, "debug", "capture", 0);
+	// (capture_ms: in milliseconds.) With capture_every_ms = M there is another
+	// one every M milliseconds: capture_2.ppm...
+	g_capture_at = ini::get_int(ini, "debug", "capture", 0) + ini::get_int(ini, "debug", "capture_ms", 0) / 1000.0;
+	g_capture_every = ini::get_int(ini, "debug", "capture_every_ms", 0) / 1000.0;
+	// With try = night=2,waves=0, the second one shows the pack with that
+	// value of its option `night`, changed while playing as from the menu, the
+	// third one `waves` with `night` as it was, and so on.
+	g_try = ini::get(ini, "debug", "try");
 	g_capture_file = ini.parent_path() / "logs" / "capture.ppm";
 	// [debug] viewer = <texture>: the texture viewer in full screen from the
 	// start (the name as the menu lists it); timings = 1: the GPU timings
@@ -351,6 +414,7 @@ void before_draw()
 			GLint vp[4] = {0, 0, 0, 0};
 			gl::GetIntegerv(0x0BA2 /* GL_VIEWPORT */, vp);
 			pipeline::capture_sky(vp[0], vp[1], vp[2], vp[3]);
+			paint_sky(vp);
 		}
 	}
 	if (g_scene_fbo != 0 && tracker::draw_fbo() == g_scene_fbo)
@@ -544,8 +608,12 @@ void on_swap(void *window)
 	if (g_capture_at > 0 && g_state_valid && world_since < 0)
 		world_since = uptime();
 	if (g_capture_at > 0 && world_since >= 0 && uptime() - world_since >= g_capture_at) {
-		g_capture_at = 0;
+		if (++g_captures > 1)
+			g_capture_file.replace_filename("capture_" + std::to_string(g_captures) + ".ppm");
 		capture_frame(window);
+		g_capture_at = g_capture_every > 0 ? g_capture_at + g_capture_every : 0;
+		if (!g_try.empty())
+			try_next_option();
 	}
 }
 

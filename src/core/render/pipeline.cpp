@@ -11,6 +11,7 @@
 #include "core/render/geometry.hpp"
 #include "core/hooks/glapi.hpp"
 #include "core/render/lighting.hpp"
+#include "core/render/voxels.hpp"
 #include "common/log.hpp"
 #include "core/pack/options.hpp"
 #include "core/pack/passglsl.hpp"
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <vector>
 
@@ -32,9 +34,12 @@ struct CompiledPass {
 	GLuint program = 0;
 	GLint color_tex = -1, depth_tex = -1, shadow_tex = -1, shadow_tex_prev = -1, gbuffer_tex = -1, target_size = -1;
 	GLint sky_tex = -1, gbuffer_light_tex = -1, overhead_tex = -1, gbuffer_material_tex = -1;
+	GLint world_tex = -1, world_light_tex = -1;
 	int target = -1; // index into g_buffers; -1 = the scene
 	bool compute = false;
-	GLint workgroup[3] = {1, 1, 1}; // local size of a compute pass
+	bool sky = false; // `#prisma sky`
+	int catchup = 0;  // `#prisma catchup N`
+	GLint workgroup[3] = {1, 1, 1}; // what a group of a compute pass covers
 	std::vector<GLint> buffer_tex;
 	api::Locations api{};
 	options::Locations opts;
@@ -70,6 +75,10 @@ struct RuntimeBuffer {
 	GLuint tex[2] = {}, fbo[2] = {};
 	int current = 0; // the texture with the latest contents
 	GLsizei width = 0, height = 0;
+	// world = true: one 3D texture (tex[0]) on a unit of its own, which stays
+	// bound for the game shaders
+	GLsizei depth = 0;
+	int world_unit = 0;
 };
 static std::vector<RuntimeBuffer> g_buffers;
 static bool g_buffers_dirty = true;
@@ -86,11 +95,19 @@ static bool g_extra_units_ok = false;
 // and gbufferMaterialTex (20 units)
 constexpr int k_material_unit = k_sky_unit + 3;
 static bool g_material_unit_ok = false;
+// The world grid's 3D textures and the pack's (26 units). Luanti binds nothing
+// there, nor 3D textures anywhere: they are left bound for the game shaders.
+constexpr int k_world_unit = api::WORLD_UNIT;
+static_assert(k_world_unit > k_material_unit);
+static bool g_world_units_ok = false;
+static bool g_game_units_ok = false; // for the buffers with game = true
+constexpr GLenum GL_TEXTURE_3D_ = 0x806F;
 
 // The scene as it was when Luanti finished drawing the sky (see capture_sky)
 static GLuint g_sky_fbo = 0, g_sky_tex = 0;
 static GLsizei g_sky_w = 0, g_sky_h = 0;
 static bool g_sky_valid = false; // captured this frame
+static bool g_sky_painted = false; // the pack's sky (`#prisma sky`), this frame
 static bool g_passes_dirty = true;
 static bool g_depth_zero_to_one = false;
 
@@ -218,6 +235,8 @@ static bool setup_gl()
 	g_sky_unit_ok = units > k_sky_unit;
 	g_extra_units_ok = units > k_overhead_unit;
 	g_material_unit_ok = units > k_material_unit;
+	g_world_units_ok = units >= api::WORLD_BUFFER_UNIT + api::WORLD_BUFFERS;
+	g_game_units_ok = units >= api::GAME_BUFFER_UNIT + api::GAME_BUFFERS;
 	if (!g_sky_unit_ok)
 		log::info("The graphics card has %d texture units: skyTex will not be available", units);
 	if (!g_extra_units_ok)
@@ -304,6 +323,8 @@ static void build_passes(bool depth_zero_to_one)
 		cp.gbuffer_light_tex = gl::GetUniformLocation(prog, "gbufferLightTex");
 		cp.overhead_tex = gl::GetUniformLocation(prog, "overheadTex");
 		cp.gbuffer_material_tex = gl::GetUniformLocation(prog, "gbufferMaterialTex");
+		cp.world_tex = gl::GetUniformLocation(prog, "worldTex");
+		cp.world_light_tex = gl::GetUniformLocation(prog, "worldLightTex");
 		cp.target_size = gl::GetUniformLocation(prog, "targetSize");
 		for (const pack::Buffer &b : g_pack.buffers)
 			cp.buffer_tex.push_back(gl::GetUniformLocation(prog, b.id.c_str()));
@@ -311,8 +332,12 @@ static void build_passes(bool depth_zero_to_one)
 			if (g_pack.buffers[i].id == pass.target)
 				cp.target = (int)i;
 		cp.compute = pass.compute;
+		cp.sky = pass.sky;
+		cp.catchup = pass.catchup;
 		if (cp.compute)
 			gl::GetProgramiv(prog, GL_COMPUTE_WORK_GROUP_SIZE, cp.workgroup);
+		if (pass.group[0])
+			std::copy(pass.group, pass.group + 3, cp.workgroup);
 		cp.api.query(prog);
 		cp.opts.query(prog);
 		built.push_back(cp);
@@ -480,9 +505,57 @@ static void free_buffers()
 	g_buffers.clear();
 }
 
-// (Re)creates the buffers when the pack or the scene size changes. Their
-// contents start black.
-static bool prepare_buffers(GLsizei scene_w, GLsizei scene_h)
+// A buffer with world = true: the size of the world grid, and wrapping around
+// like it
+static bool prepare_world_buffer(RuntimeBuffer &b, const voxels::Request &world)
+{
+	if (!g_world_units_ok || !gl::TexImage3D)
+		return true; // no grid either
+	if (b.tex[0] && b.width == world.width && b.height == world.height)
+		return true;
+	if (!b.tex[0])
+		gl::GenTextures(1, b.tex);
+	b.width = b.depth = world.width;
+	b.height = world.height;
+	voxels::restart();
+	const std::vector<float> zeros((size_t)b.width * (size_t)b.height * (size_t)b.depth * 4);
+	const GLenum filter = b.def.linear ? GL_LINEAR : GL_NEAREST;
+	gl::ActiveTexture(GL_TEXTURE0 + (GLenum)b.world_unit);
+	gl::BindTexture(GL_TEXTURE_3D_, b.tex[0]);
+	while (gl::GetError())
+		;
+	gl::TexImage3D(GL_TEXTURE_3D_, 0, (GLint)internal_format(b.def.format), b.width, b.height, b.depth, 0, GL_RGBA,
+		GL_FLOAT, zeros.data());
+	const bool ok = !gl::GetError();
+	if (!ok)
+		log::error("The pack's buffer %s can't be created (%dx%dx%d)", b.def.id.c_str(), b.width, b.height, b.depth);
+	gl::TexParameteri(GL_TEXTURE_3D_, GL_TEXTURE_MIN_FILTER, (GLint)filter);
+	gl::TexParameteri(GL_TEXTURE_3D_, GL_TEXTURE_MAG_FILTER, (GLint)filter);
+	for (GLenum side : {(GLenum)GL_TEXTURE_WRAP_S, (GLenum)GL_TEXTURE_WRAP_T, (GLenum)0x8072 /* GL_TEXTURE_WRAP_R */})
+		gl::TexParameteri(GL_TEXTURE_3D_, side, 0x2901 /* GL_REPEAT */);
+	return ok;
+}
+
+// [debug] dump_world: the pack's 3D buffers go to files too, as 32-bit floats
+// (rgba, then x, y and z)
+static void dump_world_buffers()
+{
+	for (const RuntimeBuffer &b : g_buffers) {
+		const std::filesystem::path file = b.def.world ? voxels::dump_file(b.def.id) : std::filesystem::path();
+		if (file.empty() || !b.tex[0] || !gl::GetTexImage)
+			continue;
+		std::vector<float> texels((size_t)b.width * (size_t)b.height * (size_t)b.depth * 4);
+		gl::ActiveTexture(GL_TEXTURE0 + (GLenum)b.world_unit);
+		gl::BindTexture(GL_TEXTURE_3D_, b.tex[0]);
+		gl::GetTexImage(GL_TEXTURE_3D_, 0, GL_RGBA, GL_FLOAT, texels.data());
+		std::ofstream(file, std::ios::binary)
+			.write(reinterpret_cast<const char *>(texels.data()), (std::streamsize)(texels.size() * sizeof(float)));
+	}
+}
+
+// (Re)creates the buffers when the pack, the scene size or the grid's changes.
+// Their contents start black.
+static bool prepare_buffers(GLsizei scene_w, GLsizei scene_h, const voxels::Request &world)
 {
 	bool ok = true;
 	if (g_buffers_dirty) {
@@ -491,7 +564,13 @@ static bool prepare_buffers(GLsizei scene_w, GLsizei scene_h)
 		for (const pack::Buffer &def : g_pack.buffers)
 			g_buffers.push_back(RuntimeBuffer{def});
 	}
+	int world_unit = api::WORLD_BUFFER_UNIT;
 	for (RuntimeBuffer &b : g_buffers) {
+		if (b.def.world) {
+			b.world_unit = world_unit++;
+			ok &= prepare_world_buffer(b, world);
+			continue;
+		}
 		GLsizei w = b.def.width > 0 ? b.def.width : std::max(1, (int)std::lround(scene_w * b.def.scale));
 		GLsizei h = b.def.height > 0 ? b.def.height : std::max(1, (int)std::lround(scene_h * b.def.scale));
 		if (b.tex[0] && b.width == w && b.height == h)
@@ -543,6 +622,94 @@ void on_texture_deleted(GLuint texture)
 
 // ---------------------------------------------------------------- render
 
+// The pack's buffers and the world grid, where the pass expects them
+static void bind_buffers(const CompiledPass &p, bool world_available)
+{
+	for (size_t i = 0; i < g_buffers.size() && i < p.buffer_tex.size(); i++) {
+		const RuntimeBuffer &b = g_buffers[i];
+		const int unit = b.def.world ? b.world_unit : k_first_buffer_unit + (int)i;
+		if (!b.def.world || g_world_units_ok) {
+			gl::ActiveTexture(GL_TEXTURE0 + (GLenum)unit);
+			gl::BindTexture(b.def.world ? GL_TEXTURE_3D_ : GL_TEXTURE_2D, b.tex[b.current]);
+		}
+		if (p.buffer_tex[i] >= 0)
+			gl::Uniform1i(p.buffer_tex[i], unit);
+	}
+	// A sampler3D can't share a unit with a sampler2D, not even unused
+	if (g_world_units_ok) {
+		gl::ActiveTexture(GL_TEXTURE0 + k_world_unit);
+		gl::BindTexture(GL_TEXTURE_3D_, world_available ? voxels::texture() : 0);
+		gl::ActiveTexture(GL_TEXTURE0 + k_world_unit + 1);
+		gl::BindTexture(GL_TEXTURE_3D_, world_available ? voxels::light_texture() : 0);
+	}
+	if (p.world_tex >= 0)
+		gl::Uniform1i(p.world_tex, k_world_unit);
+	if (p.world_light_tex >= 0)
+		gl::Uniform1i(p.world_light_tex, k_world_unit + 1);
+}
+
+// The buffers with game = true stay bound for the game's shaders
+static void leave_game_buffers()
+{
+	if (!g_game_units_ok)
+		return;
+	int unit = api::GAME_BUFFER_UNIT;
+	for (const RuntimeBuffer &b : g_buffers)
+		if (b.def.game) {
+			gl::ActiveTexture(GL_TEXTURE0 + (GLenum)unit++);
+			gl::BindTexture(GL_TEXTURE_2D, b.tex[b.current]);
+		}
+}
+
+bool has_sky()
+{
+	return g_enabled && !g_bypass && !g_passes_dirty && !g_buffers_dirty && g_sky_unit_ok &&
+		std::any_of(g_passes.begin(), g_passes.end(), [](const CompiledPass &p) { return p.sky; });
+}
+
+// The passes with `#prisma sky`, into the bound framebuffer. The caller has
+// saved the GL state, and g_sky_tex holds Luanti's sky.
+static void paint_sky(const GameState &state, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+	g_sky_painted = true;
+	for (GLenum cap : k_caps)
+		gl::Disable(cap);
+	gl::DepthMask(0);
+	gl::ColorMask(1, 1, 1, 0); // see render()
+	gl::BindVertexArray(g_vao);
+	gl::Viewport(x, y, w, h);
+	bool read = false;
+	for (const CompiledPass &p : g_passes) {
+		read |= !p.sky && p.sky_tex >= 0;
+		if (!p.sky)
+			continue;
+		gl::UseProgram(p.program);
+		bind_buffers(p, state.world_available);
+		gl::ActiveTexture(GL_TEXTURE0 + k_sky_unit);
+		gl::BindTexture(GL_TEXTURE_2D, g_sky_tex);
+		for (GLint loc : {p.color_tex, p.sky_tex})
+			if (loc >= 0)
+				gl::Uniform1i(loc, k_sky_unit);
+		if (p.target_size >= 0)
+			gl::Uniform2f(p.target_size, (float)w, (float)h);
+		api::upload(p.api, state);
+		options::upload(p.opts);
+		gl::DrawArrays(GL_TRIANGLES, 0, 3);
+	}
+	if (read)
+		capture_sky(x, y, w, h); // skyOverlay() compares with the sky that is there
+}
+
+void render_sky(const GameState &state, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+	if (!has_sky() || !g_sky_valid || w <= 0 || h <= 0)
+		return;
+	SavedState saved;
+	saved.save();
+	paint_sky(state, x, y, w, h);
+	saved.restore();
+}
+
 // A number from pack.toml, or the current value of the option it names.
 static double setting(const pack::Setting &s)
 {
@@ -556,6 +723,8 @@ static double setting(const pack::Setting &s)
 		if (defs[i].type == pack::OptionDef::Choice) {
 			// The number the pack gives the chosen value, or its text read as one ("2048")
 			size_t k = (size_t)v;
+			if (k < s.numbers.size())
+				return s.numbers[k];
 			if (k < defs[i].numbers.size())
 				return defs[i].numbers[k];
 			return k < defs[i].values.size() ? std::atof(defs[i].values[k].c_str()) : 0;
@@ -642,6 +811,8 @@ static std::vector<debugview::Source> debug_sources(const Scene &scene, const Ga
 	add("Overhead map (overheadTex)", lighting::overhead_texture(), debugview::KIND_DEPTH_MAP, s.overhead_size,
 		s.overhead_size);
 	for (const RuntimeBuffer &b : g_buffers) {
+		if (b.def.world)
+			continue; // the viewer shows 2D textures
 		int levels = 1;
 		if (b.def.mipmaps && gl::has_mipmaps())
 			while ((std::max(b.width, b.height) >> levels) > 0)
@@ -682,6 +853,7 @@ void render(const Scene &scene, const GameState &game_state)
 	request.shadows = g_pack.shadows;
 	request.resolution = std::clamp((int)setting(g_pack.shadow_resolution), 256, 8192);
 	request.distance = (float)std::clamp(setting(g_pack.shadow_distance), 8.0, 1000.0);
+	request.glass = g_pack.shadow_glass;
 	request.gbuffer = g_pack.gbuffer;
 	request.gbuffer_distance = (float)std::max(setting(g_pack.gbuffer_distance), 0.0);
 	request.overhead = g_pack.overhead;
@@ -703,19 +875,37 @@ void render(const Scene &scene, const GameState &game_state)
 		gl::Disable(k_caps[i]);
 	gl::ColorMask(1, 1, 1, 1);
 	lighting::render(request, state);
+	voxels::Request world;
+	world.world = g_pack.world && g_world_units_ok;
+	auto bricks = [](double nodes, int most) { return std::clamp((int)std::lround(nodes / 16.0), 2, most) * 16; };
+	world.width = bricks(setting(g_pack.world_width), 16);
+	world.height = bricks(setting(g_pack.world_height), 16);
+	debugview::time_begin("Prisma: world grid");
+	voxels::render(world, state);
+	debugview::time_end();
 	debugview::set_state(state);
 
-	if (prepare_targets(scene) && prepare_buffers(scene.color.width, scene.color.height)) {
+	if (prepare_targets(scene) && prepare_buffers(scene.color.width, scene.color.height, world)) {
 		const GLsizei w = scene.color.width, h = scene.color.height;
 		for (size_t i = 0; i < std::size(k_caps); i++)
 			gl::Disable(k_caps[i]);
 		gl::DepthMask(0);
 		gl::BindVertexArray(g_vao);
 
+		// Only sky this frame: nothing marked its end (see frame.cpp)
+		if (scene.only_sky && !g_sky_painted && has_sky()) {
+			gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER, g_out_fbo);
+			capture_sky(0, 0, w, h);
+			if (g_sky_valid)
+				paint_sky(state, 0, 0, w, h);
+		}
+
 		bool copy_valid = false; // g_copy_tex holds the scene as it is now
 		for (const CompiledPass &p : g_passes) {
+			if (p.sky)
+				continue;
 			debugview::time_begin(p.name);
-			if (!copy_valid) {
+			if (!copy_valid && (p.color_tex >= 0 || p.sky_tex >= 0)) {
 				gl::BindFramebuffer(GL_READ_FRAMEBUFFER, g_out_fbo);
 				gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER, g_copy_fbo);
 				gl::BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -723,9 +913,13 @@ void render(const Scene &scene, const GameState &game_state)
 			}
 
 			RuntimeBuffer *target = p.target >= 0 && p.target < (int)g_buffers.size() ? &g_buffers[p.target] : nullptr;
+			if (target && target->def.world && !state.world_available) {
+				debugview::time_end();
+				continue;
+			}
 			if (p.compute && target) {
 				// In place: the image is the buffer's latest texture
-				gl::BindImageTexture(0, target->tex[target->current], 0, 0, 0, GL_READ_WRITE,
+				gl::BindImageTexture(0, target->tex[target->current], 0, target->def.world, 0, GL_READ_WRITE,
 					internal_format(target->def.format));
 			} else if (target) {
 				gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER, target->fbo[1 - target->current]);
@@ -738,12 +932,7 @@ void render(const Scene &scene, const GameState &game_state)
 				gl::ColorMask(1, 1, 1, 0);
 			}
 			gl::UseProgram(p.program);
-			for (size_t i = 0; i < g_buffers.size() && i < p.buffer_tex.size(); i++) {
-				gl::ActiveTexture(GL_TEXTURE0 + k_first_buffer_unit + (GLenum)i);
-				gl::BindTexture(GL_TEXTURE_2D, g_buffers[i].tex[g_buffers[i].current]);
-				if (p.buffer_tex[i] >= 0)
-					gl::Uniform1i(p.buffer_tex[i], k_first_buffer_unit + (GLint)i);
-			}
+			bind_buffers(p, state.world_available);
 			if (p.target_size >= 0)
 				gl::Uniform2f(p.target_size, (float)(target ? target->width : w), (float)(target ? target->height : h));
 			gl::ActiveTexture(GL_TEXTURE0);
@@ -795,9 +984,20 @@ void render(const Scene &scene, const GameState &game_state)
 			options::upload(p.opts);
 			if (p.compute && target) {
 				auto groups = [](GLsizei size, GLint local) { return (GLuint)((size + local - 1) / std::max(local, 1)); };
-				gl::DispatchCompute(groups(target->width, p.workgroup[0]), groups(target->height, p.workgroup[1]), 1);
-				// What it wrote, visible to every later read (samplers, images, read-backs)
-				gl::MemoryBarrier(GL_ALL_BARRIER_BITS);
+				// While the grid is new, what passes work out bit by bit is
+				// done in a few frames. For them frameCounter counts runs.
+				const int runs = p.catchup ? std::min(p.catchup, state.world_runs) : 1;
+				for (int run = 0; run < runs; run++) {
+					if (p.catchup && p.api.loc[api::F_frameCounter] >= 0)
+						gl::Uniform1i(p.api.loc[api::F_frameCounter], state.world_turn + run);
+					if (run == 1 && p.api.loc[api::F_prevWorldOrigin] >= 0)
+						gl::Uniform3f(p.api.loc[api::F_prevWorldOrigin], state.world_origin.x, state.world_origin.y,
+							state.world_origin.z);
+					gl::DispatchCompute(groups(target->width, p.workgroup[0]), groups(target->height, p.workgroup[1]),
+						target->def.world ? groups(target->depth, p.workgroup[2]) : 1);
+					// What it wrote, visible to every later read (samplers, images, read-backs)
+					gl::MemoryBarrier(GL_ALL_BARRIER_BITS);
+				}
 				gl::BindImageTexture(0, 0, 0, 0, 0, GL_READ_WRITE, GL_RGBA16F);
 			} else {
 				gl::DrawArrays(GL_TRIANGLES, 0, 3);
@@ -816,6 +1016,8 @@ void render(const Scene &scene, const GameState &game_state)
 			debugview::time_end(); // the pass's cost includes its mipmaps
 		}
 		debugview::frame_end();
+		leave_game_buffers();
+		dump_world_buffers();
 		read_sound_buffer();
 		if (debugview::viewer_wanted())
 			debugview::render(debug_sources(scene, state), state);
@@ -838,7 +1040,8 @@ static void rebuild_game_shaders()
 static void sync_game_shaders()
 {
 	bool want = g_enabled && !g_bypass;
-	geometry::set_record_draws(want && (g_pack.shadows || g_pack.gbuffer || g_pack.overhead));
+	geometry::set_record_draws(want && (g_pack.shadows || g_pack.gbuffer || g_pack.overhead || g_pack.world));
+	voxels::set_enabled(want && g_pack.world);
 	geometry::set_hide_clouds(want && g_pack.hide_clouds);
 	geometry::set_hide_shadows(want && g_pack.hide_shadows);
 	geometry::set_hide_volumetric_light(want && g_pack.hide_volumetric_light);
@@ -964,6 +1167,7 @@ void capture_sky(GLint x, GLint y, GLsizei w, GLsizei h)
 void on_frame_end()
 {
 	g_sky_valid = false;
+	g_sky_painted = false;
 	audio::on_frame_end();
 	sync_game_shaders();
 

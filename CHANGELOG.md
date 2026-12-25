@@ -10,6 +10,8 @@ version, `api` in `pack.toml`.
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-25
+
 ### Added
 
 - The overhead map in Luanti's shaders: with `[overhead]`, the fragment

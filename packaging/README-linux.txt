@@ -1,4 +1,4 @@
-PRISMA 1.0.0 — Linux
+PRISMA 1.1.0 — Linux
 ====================
 
 Shader packs for Luanti.

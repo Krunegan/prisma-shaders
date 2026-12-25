@@ -1,4 +1,4 @@
-PRISMA 1.0.0 — Windows
+PRISMA 1.1.0 — Windows
 =======================
 
 Shader packs for Luanti.

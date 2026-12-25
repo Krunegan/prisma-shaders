@@ -10,6 +10,14 @@ version, `api` in `pack.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- The overhead map in Luanti's shaders: with `[overhead]`, the fragment
+  stage of the shaders a pack changes (`game/`) gets `overheadTex`,
+  `overheadHeight()` and `overheadExposure()`, as it gets the shadow map,
+  so snow or wetness can be drawn with the world, only where the sky
+  reaches.
+
 ### Fixed
 
 - Translucent nodes and entities were lit with the light of what is behind

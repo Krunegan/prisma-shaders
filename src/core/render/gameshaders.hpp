@@ -56,8 +56,8 @@ extern bool g_virtual_locations; // fast path: false until the first managed pro
 // Uploads the Prisma API uniforms once per frame for programs that use them.
 // `program` must be the current one.
 void before_draw(GLuint program, const GameState &state, unsigned long long frame);
-// Prisma drew (the passes, the maps): the shadow maps are bound again for
-// the game shaders that still draw this frame
+// Prisma drew (the passes, the maps): the shadow maps and the overhead map
+// are bound again for the game shaders that still draw this frame
 void invalidate_shadow_maps();
 bool uses_api(GLuint program);
 

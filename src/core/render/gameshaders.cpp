@@ -55,7 +55,7 @@ struct Program {
 	api::Locations api{};
 	options::Locations opts;
 	bool uses_prisma = false; // api or options
-	bool uses_shadows = false; // samples shadowTex or shadowTexPrev
+	bool uses_maps = false; // samples shadowTex, shadowTexPrev or overheadTex
 	unsigned long long stamp = ~0ull;
 
 	void query(GLuint program)
@@ -63,11 +63,12 @@ struct Program {
 		api.query(program);
 		opts.query(program);
 		uses_prisma = api.any || std::any_of(opts.loc.begin(), opts.loc.end(), [](GLint l) { return l >= 0; });
-		// The shadow samplers point at fixed units (bind_shadow_maps)
+		// The map samplers point at fixed units (bind_shadow_maps)
 		GLint shadow = gl::GetUniformLocation(program, "shadowTex");
 		GLint prev = gl::GetUniformLocation(program, "shadowTexPrev");
-		uses_shadows = shadow >= 0 || prev >= 0;
-		if (uses_shadows) {
+		GLint overhead = gl::GetUniformLocation(program, "overheadTex");
+		uses_maps = shadow >= 0 || prev >= 0 || overhead >= 0;
+		if (uses_maps) {
 			GLint current = 0;
 			gl::GetIntegerv(GL_CURRENT_PROGRAM, &current);
 			gl::UseProgram(program);
@@ -75,6 +76,8 @@ struct Program {
 				gl::Uniform1i(shadow, api::SHADOW_UNIT);
 			if (prev >= 0)
 				gl::Uniform1i(prev, api::SHADOW_PREV_UNIT);
+			if (overhead >= 0)
+				gl::Uniform1i(overhead, api::OVERHEAD_UNIT);
 			gl::UseProgram(current);
 		}
 		stamp = ~0ull;
@@ -464,9 +467,9 @@ GLint real_location(GLuint program, GLint location)
 	return idx < it->second.real.size() ? it->second.real[idx] : -1;
 }
 
-// The shadow maps on their units for the game shaders: once per frame, and
-// again after Prisma's own drawing (invalidate_shadow_maps), which may use
-// those units. Luanti never does.
+// The shadow maps and the overhead map on their units for the game shaders:
+// once per frame, and again after Prisma's own drawing
+// (invalidate_shadow_maps), which may use those units. Luanti never does.
 static unsigned long long g_shadow_maps_frame = ~0ull;
 
 static void bind_shadow_maps(unsigned long long frame)
@@ -480,6 +483,8 @@ static void bind_shadow_maps(unsigned long long frame)
 	gl::BindTexture(GL_TEXTURE_2D, lighting::shadow_texture());
 	gl::ActiveTexture(GL_TEXTURE0 + api::SHADOW_PREV_UNIT);
 	gl::BindTexture(GL_TEXTURE_2D, lighting::shadow_texture_prev());
+	gl::ActiveTexture(GL_TEXTURE0 + api::OVERHEAD_UNIT);
+	gl::BindTexture(GL_TEXTURE_2D, lighting::overhead_texture());
 	gl::ActiveTexture((GLenum)active);
 }
 
@@ -493,7 +498,7 @@ void before_draw(GLuint program, const GameState &state, unsigned long long fram
 	auto it = g_programs.find(program);
 	if (it == g_programs.end() || !it->second.uses_prisma)
 		return;
-	if (it->second.uses_shadows)
+	if (it->second.uses_maps)
 		bind_shadow_maps(frame);
 	if (it->second.stamp == frame)
 		return;

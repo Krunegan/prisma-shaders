@@ -20,13 +20,14 @@ constexpr int VERSION = PRISMA_API_VERSION;
 // GLSL: struct PrismaState + `uniform PrismaState prisma;` + helpers that do
 // not depend on the scene textures.
 extern const char *const GLSL;
-// GLSL: the shadow map's samplers and lookups (shadowVisibility...). For
-// passes and for the fragment stage of game shaders (it uses gl_FragCoord).
+// GLSL: the shadow map's samplers and lookups (shadowVisibility...), and
+// the overhead map's (overheadHeight...). For passes and for the fragment
+// stage of game shaders (it uses gl_FragCoord).
 extern const char *const SHADOW_GLSL;
 
-// Texture units the shadow maps are bound to for game shaders: Luanti's
-// own materials use the first few
-constexpr int SHADOW_UNIT = 14, SHADOW_PREV_UNIT = 15;
+// Texture units the shadow maps and the overhead map are bound to for game
+// shaders: Luanti's own materials use the first few
+constexpr int OVERHEAD_UNIT = 13, SHADOW_UNIT = 14, SHADOW_PREV_UNIT = 15;
 
 enum Field {
 	F_viewMatrix,

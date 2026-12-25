@@ -78,3 +78,34 @@ float shadowVisibility(vec3 playerPos, vec3 normal, float softness)
 	float prev = prismaShadowLookup(shadowTexPrev, prisma.shadowMatrixPrev, playerPos, normal, softness);
 	return mix(prev, latest, b);
 }
+
+// ---- Prisma's overhead map (pack.toml: [overhead]) -----------------------
+// In every pass, and in the fragment stage of Luanti's shaders a pack
+// changes (game/), where it is the map of the previous frame (like the
+// shadow map) with prisma.overheadMatrix moved to this frame's camera.
+uniform sampler2D overheadTex;   // depth of the world seen from straight above
+
+// Player-space height (y) of the highest surface (blocks, plants, leaves;
+// not liquids or entities) in the column of `playerPos`; -1e4 if there is
+// none or the column is outside the map.
+float overheadHeight(vec3 playerPos)
+{
+	if (!prisma.overheadAvailable)
+		return -1e4;
+	vec3 c = (prisma.overheadMatrix * vec4(playerPos, 1.0)).xyz;
+	if (any(lessThan(c.xy, vec2(0.0))) || any(greaterThan(c.xy, vec2(1.0))))
+		return -1e4;
+	float d = texture(overheadTex, c.xy).r;
+	if (d >= 1.0)
+		return -1e4;
+	return playerPos.y + (c.z - d) * prisma.overheadDepthRange;
+}
+
+// 1 if nothing is above `playerPos` (the rain reaches it), 0 if something
+// covers it. `margin` (nodes) softens the step; points on the highest
+// surface itself count as uncovered.
+float overheadExposure(vec3 playerPos, float margin)
+{
+	return 1.0 - smoothstep(0.05, 0.05 + margin, overheadHeight(playerPos) - playerPos.y);
+}
+

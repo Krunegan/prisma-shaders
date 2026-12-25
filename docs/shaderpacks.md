@@ -373,6 +373,8 @@ Declare `[overhead]` to request a depth map viewed from above. It can identify
 whether a position is covered, for effects such as rain, snow, or roof-aware
 lighting. Nodes, plants, and leaves contribute; entities and liquids do not.
 The map is refreshed as the camera moves and periodically while stationary.
+Passes and the fragment stage of Luanti's shaders (see "Luanti shader
+changes") read it with `overheadHeight()` and `overheadExposure()`.
 
 ### Hiding Luanti effects
 
@@ -483,6 +485,19 @@ G-buffer:
 #prisma after "vec4 col = vec4(base.rgb * varColor.rgb, 1.0);"
 	vec3 player = prismaWorldFromLuanti(worldPosition) - prisma.cameraPosition;
 	col.rgb *= mix(0.5, 1.0, shadowVisibility(player, vNormal, 1.5));
+```
+
+With `[overhead]`, the fragment stage gets `overheadTex`, `overheadHeight()`
+and `overheadExposure()` the same way: the map of the previous frame, with
+`prisma.overheadMatrix` moved to this frame's camera. Snow can then settle
+on what is open to the sky, and not under roofs or trees:
+
+```glsl
+// game/nodes_shader/patch_fragment.glsl
+#prisma before "vec4 col = vec4(base.rgb * varColor.rgb, 1.0);"
+	vec3 player = prismaWorldFromLuanti(worldPosition) - prisma.cameraPosition;
+	float open = overheadExposure(player + vNormal * 0.05, 0.3);
+	base.rgb = mix(base.rgb, vec3(0.95), open * smoothstep(0.6, 0.9, vNormal.y));
 ```
 
 Prefer extensions when possible; replacement shaders must be kept in sync

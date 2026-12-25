@@ -41,6 +41,9 @@ void render(const Request &request, GameState &state);
 // map): fills the shadow fields of `state` from the maps drawn last, with
 // their matrices moved to `state`'s camera. Nothing if none were drawn.
 void previous_shadow(GameState &state);
+// The same for the overhead map: its fields of `state`, from the map drawn
+// last, with its matrix moved to `state`'s camera.
+void previous_overhead(GameState &state);
 
 GLuint shadow_texture();      // latest direction; 0 if not drawn this frame
 GLuint shadow_texture_prev(); // previous direction (blended, see lighting.cpp)

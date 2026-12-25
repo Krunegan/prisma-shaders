@@ -144,6 +144,7 @@ static const GameState *state()
 	apply_liquid(g_state);
 	// Game shaders draw before this frame's shadow maps: they get last frame's
 	lighting::previous_shadow(g_state);
+	lighting::previous_overhead(g_state);
 	return g_state_valid ? &g_state : nullptr;
 }
 

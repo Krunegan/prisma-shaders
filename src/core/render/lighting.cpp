@@ -133,6 +133,8 @@ static int g_overhead_size = 0;
 static bool g_shadow_drawn = false, g_gbuffer_drawn = false, g_overhead_drawn = false;
 // The shadow fields of the last maps drawn, for previous_shadow()
 static GameState g_last_shadow;
+// The same for the overhead map, for previous_overhead()
+static GameState g_last_overhead;
 
 static void texture_params(GLenum filter)
 {
@@ -886,6 +888,9 @@ static void draw_overhead(const Request &r, GameState &s)
 	s.overhead_depth_range = (float)depth_range(R);
 	s.overhead_size = r.overhead_resolution;
 	g_overhead_drawn = true;
+	g_last_overhead.overhead_distance = s.overhead_distance;
+	g_last_overhead.overhead_depth_range = s.overhead_depth_range;
+	g_last_overhead.overhead_size = s.overhead_size;
 }
 
 // ---------------------------------------------------------------- entry
@@ -934,6 +939,17 @@ void previous_shadow(GameState &s)
 	s.shadow_distance = g_last_shadow.shadow_distance;
 	s.shadow_depth_range = g_last_shadow.shadow_depth_range;
 	s.shadow_size = g_last_shadow.shadow_size;
+}
+
+void previous_overhead(GameState &s)
+{
+	if (!g_overhead_drawn || !g_overhead_view.valid)
+		return;
+	s.overhead_available = true;
+	s.overhead_matrix = map_matrix(g_overhead_view, s);
+	s.overhead_distance = g_last_overhead.overhead_distance;
+	s.overhead_depth_range = g_last_overhead.overhead_depth_range;
+	s.overhead_size = g_last_overhead.overhead_size;
 }
 
 GLuint shadow_texture()

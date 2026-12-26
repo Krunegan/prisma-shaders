@@ -16,6 +16,8 @@
 	encode_light() (its mapblock_mesh.cpp) adds 2.5 times the node's
 	light_source to the light of its own faces, which gives them values that
 	other nodes can't have (see LightCurve and judge() in voxels.cpp).
+
+	That is only for when Luanti's own data (nodes.hpp) can't be read.
 */
 #include "core/hooks/gl_defs.hpp"
 #include "core/render/geometry.hpp"
@@ -74,5 +76,7 @@ std::filesystem::path dump_file(const std::string &buffer);
 
 GLuint texture();       // GL_TEXTURE_3D; 0 if there is none
 GLuint light_texture(); // GL_TEXTURE_3D
+GLuint surface_texture(); // GL_TEXTURE_3D, R8: nodes::Surface
+GLuint skin_texture(); // GL_TEXTURE_3D, RG8: nodes::skin_of()
 
 } // namespace prisma::voxels

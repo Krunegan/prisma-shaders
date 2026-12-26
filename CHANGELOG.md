@@ -10,6 +10,27 @@ version, `api` in `pack.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- What things are made of (stone, wood, metal, glass...), from the names,
+  groups and sounds of the nodes: `gbufferSurface()`, `worldSurface()` and, in
+  Luanti's node shader, `nodeSurface()`. Only on Windows, with the official
+  Luanti build; elsewhere they return `PRISMA_SURFACE_UNKNOWN`.
+- `worldTexture()`: the texture of the nodes in the world grid, for
+  reflections of what the screen doesn't show, or for nodes that Luanti draws
+  black.
+- `gbufferSky()`: how much of the sky shows through glass at each pixel, to
+  paint another sky behind it.
+
+### Changed
+
+- The world grid holds the exact kind and light of every node the server has
+  sent, drawn or not, instead of what Prisma could tell from the meshes. Only
+  on Windows, with the official Luanti build. The inside of water and rock is
+  no longer `PRISMA_CELL_EMPTY` there.
+- `gbufferMaterialTex` also holds what things are made of: read it with
+  `gbufferMaterial()`, not directly.
+
 ## [1.1.0] — 2026-12-25
 
 ### Added

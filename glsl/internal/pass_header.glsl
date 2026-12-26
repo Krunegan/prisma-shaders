@@ -98,7 +98,8 @@ bool gbufferCovered(vec2 uv)
 }
 
 // gbufferMaterialTex (gbuffer = true): what kind of thing is at each pixel,
-// from the MATERIAL_TYPE Luanti draws it with. r = id / 255.
+// from the MATERIAL_TYPE Luanti draws it with, and what it is made of. r = (id +
+// 8 * surface) / 255, g: gbufferSky().
 uniform sampler2D gbufferMaterialTex;
 const int PRISMA_MAT_NONE = 0;          // nothing drawn (sky)
 const int PRISMA_MAT_SOLID = 1;         // ordinary nodes
@@ -110,6 +111,19 @@ const int PRISMA_MAT_ENTITY = 6;        // entities: players, mobs, dropped item
 
 int gbufferMaterial(vec2 uv)
 {
-	return int(texture(gbufferMaterialTex, uv).r * 255.0 + 0.5);
+	return int(texture(gbufferMaterialTex, uv).r * 255.0 + 0.5) & 7;
+}
+
+// What the thing at `uv` is made of: PRISMA_SURFACE_*
+int gbufferSurface(vec2 uv)
+{
+	return int(texture(gbufferMaterialTex, uv).r * 255.0 + 0.5) >> 3;
+}
+
+// How much of Luanti's sky there is in the colour at `uv`: 1 = nothing in front
+// of it, 0 = something opaque, in between = glass or water
+float gbufferSky(vec2 uv)
+{
+	return texture(gbufferMaterialTex, uv).g;
 }
 

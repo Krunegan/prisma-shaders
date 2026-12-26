@@ -3,6 +3,7 @@
 #include "core/render/lighting.hpp"
 #include "core/ui/debugview.hpp"
 #include "core/render/geometry.hpp"
+#include "core/nodes/nodes.hpp"
 #include "core/hooks/glapi.hpp"
 #include "core/render/lighting_glsl.hpp"
 #include "common/log.hpp"
@@ -20,6 +21,7 @@ namespace prisma::lighting {
 struct Program {
 	GLuint id = 0;
 	GLint mvp = -1, normal_matrix = -1, texture = -1, alpha_ref = -1, has_normal = -1, has_color = -1, material = -1;
+	GLint surfaces = -1, surface_base = -1;
 	GLint has_light = -1, light = -1;
 };
 
@@ -95,6 +97,8 @@ static bool build(Program &p, const char *vs, const char *fs, int variant)
 	p.has_normal = gl::GetUniformLocation(p.id, "uHasNormal");
 	p.has_color = gl::GetUniformLocation(p.id, "uHasColor");
 	p.material = gl::GetUniformLocation(p.id, "uMaterial");
+	p.surfaces = gl::GetUniformLocation(p.id, "uSurfaces");
+	p.surface_base = gl::GetUniformLocation(p.id, "uSurfaceBase");
 	p.has_light = gl::GetUniformLocation(p.id, "uHasLight");
 	p.light = gl::GetUniformLocation(p.id, "uLight");
 	GLuint block = gl::GetUniformBlockIndex(p.id, "JointMatrices");
@@ -257,7 +261,7 @@ static bool gbuffer_target(int w, int h)
 	for (GLuint tex : {g_gbuffer_tex, g_gbuffer_light_tex, g_gbuffer_material_tex}) {
 		bool material = tex == g_gbuffer_material_tex;
 		gl::BindTexture(GL_TEXTURE_2D, tex);
-		gl::TexImage2D(GL_TEXTURE_2D, 0, material ? GL_R8 : GL_RGBA8, w, h, 0, material ? GL_RED : GL_RGBA,
+		gl::TexImage2D(GL_TEXTURE_2D, 0, material ? GL_RG8 : GL_RGBA8, w, h, 0, material ? GL_RG : GL_RGBA,
 			GL_UNSIGNED_BYTE, nullptr);
 		texture_params(GL_NEAREST);
 	}
@@ -341,6 +345,8 @@ static unsigned replay(int base, float alpha_ref, bool use_normals, MatrixFn mat
 				gl::Uniform1i(p.texture, 0);
 			if (p.alpha_ref >= 0)
 				gl::Uniform1f(p.alpha_ref, alpha_ref);
+			if (p.surfaces >= 0)
+				gl::Uniform1i(p.surfaces, 1);
 			texture = ~0u;
 			vbo = 0; // attribute 3 differs between variants
 		}
@@ -378,6 +384,7 @@ static unsigned replay(int base, float alpha_ref, bool use_normals, MatrixFn mat
 			if (own_light)
 				gl::Uniform4f(p.light, d->light[0], d->light[1], d->light[2], d->light[3]);
 			gl::Uniform1i(p.material, d->material);
+			gl::Uniform1i(p.surface_base, nodes::surface_base(d->texture));
 			gl::UniformMatrix3fv(p.normal_matrix, 1, 0, normal);
 		}
 		if (d->skinned) {
@@ -792,22 +799,27 @@ static void draw_gbuffer(const Request &r, GameState &s)
 	// alpha test keeps what is at least half opaque: otherwise a pass would
 	// light them with what is behind. Liquids are only marked in
 	// gbufferLightTex, afterwards.
-	std::vector<const geometry::Draw *> liquids;
-	for (const geometry::Draw *d : g_draws)
+	std::vector<const geometry::Draw *> liquids, translucent;
+	for (const geometry::Draw *d : g_draws) {
 		if (d->liquid)
 			liquids.push_back(d);
-	g_draws.erase(std::remove_if(g_draws.begin(), g_draws.end(),
-					  [](const geometry::Draw *d) { return d->transparent && d->liquid; }),
-		g_draws.end());
+		if (d->transparent)
+			translucent.push_back(d);
+	}
+	auto drop = [](std::vector<const geometry::Draw *> &draws, auto which) {
+		draws.erase(std::remove_if(draws.begin(), draws.end(), which), draws.end());
+	};
+	drop(g_draws, [](const geometry::Draw *d) { return d->transparent; });
 	// gbuffer_distance: the G-buffer costs as much as the map Luanti draws,
 	// so a pack can leave out what is far (and hidden in its fog anyway).
 	// Liquids are kept at any distance: they are few, and a pack finds
 	// water by them.
 	if (r.gbuffer_distance > 0)
-		g_draws.erase(std::remove_if(g_draws.begin(), g_draws.end(),
-						  [&](const geometry::Draw *d) { return !d->liquid && !within(*d, cam, r.gbuffer_distance); }),
-			g_draws.end());
+		for (auto *draws : {&g_draws, &translucent})
+			drop(*draws, [&](const geometry::Draw *d) { return !d->liquid && !within(*d, cam, r.gbuffer_distance); });
 
+	gl::ActiveTexture(GL_TEXTURE0 + 1); // the unit replay() gives uSurfaces
+	gl::BindTexture(GL_TEXTURE_2D, nodes::surface_texture());
 	gl::BindFramebuffer(GL_DRAW_FRAMEBUFFER, g_gbuffer_fbo);
 	gl::Viewport(0, 0, s.width, s.height);
 	gl::Enable(GL_DEPTH_TEST);
@@ -817,13 +829,18 @@ static void draw_gbuffer(const Request &r, GameState &s)
 	gl::ClearDepth(1.0);
 	// Each target with its own "nothing here"
 	const GLenum first[3] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE};
-	const GLenum others[3] = {GL_NONE, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
+	const GLenum second[3] = {GL_NONE, GL_COLOR_ATTACHMENT1, GL_NONE};
+	const GLenum third[3] = {GL_NONE, GL_NONE, GL_COLOR_ATTACHMENT2};
 	const GLenum all[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
 	gl::DrawBuffers(3, first);
 	gl::ClearColor(0.5f, 0.5f, 0.5f, 1.f);
 	gl::Clear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
-	gl::DrawBuffers(3, others);
+	gl::DrawBuffers(3, second);
 	gl::ClearColor(0.f, 0.f, 0.f, 0.f);
+	gl::Clear(GL_COLOR_BUFFER_BIT);
+	gl::DrawBuffers(3, third);
+	// What is left out would read as the sky
+	gl::ClearColor(0.f, r.gbuffer_distance > 0 ? 0.f : 1.f, 0.f, 0.f);
 	gl::Clear(GL_COLOR_BUFFER_BIT);
 	gl::DrawBuffers(3, all);
 	auto matrix = [&](const geometry::Draw &d, float *mvp, float *normal) {
@@ -835,6 +852,33 @@ static void draw_gbuffer(const Request &r, GameState &s)
 	};
 	replay(GBUFFER, 0.5f, true, matrix);
 
+	if (!translucent.empty()) {
+		// How much of the sky gets through all of them: each multiplies it
+		g_draws.swap(translucent);
+		static constexpr GLenum k_state[6] = {GL_BLEND_SRC_RGB, GL_BLEND_DST_RGB, GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA,
+			GL_BLEND_EQUATION_RGB, GL_BLEND_EQUATION_ALPHA};
+		GLint blend[6];
+		for (int i = 0; i < 6; i++)
+			gl::GetIntegerv(k_state[i], &blend[i]);
+		gl::Enable(GL_BLEND);
+		gl::BlendFuncSeparate(GL_ZERO, GL_SRC_COLOR, GL_ZERO, GL_SRC_COLOR);
+		gl::BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+		gl::DepthMask(0);
+		gl::ColorMask(0, 0, 0, 0);
+		gl::ColorMaski(2, 0, 1, 0, 0);
+		replay(GBUFFER, -1.f, true, matrix);
+		gl::Disable(GL_BLEND);
+		gl::BlendFuncSeparate(blend[0], blend[1], blend[2], blend[3]);
+		gl::BlendEquationSeparate(blend[4], blend[5]);
+		gl::DepthMask(1);
+		gl::ColorMask(1, 1, 1, 1);
+
+		drop(g_draws, [](const geometry::Draw *d) { return d->liquid; });
+		gl::ColorMaski(2, 1, 0, 0, 0);
+		replay(GBUFFER, 0.5f, true, matrix);
+		gl::ColorMask(1, 1, 1, 1);
+	}
+
 	// The liquid surfaces in front of that, in gbufferLightTex and
 	// gbufferMaterialTex only: Luanti writes their depth, so a pass finds
 	// them in depthTex too.
@@ -842,6 +886,7 @@ static void draw_gbuffer(const Request &r, GameState &s)
 		g_draws.swap(liquids);
 		gl::DepthMask(0);
 		gl::ColorMaski(0, 0, 0, 0, 0);
+		gl::ColorMaski(2, 1, 0, 0, 0);
 		replay(GBUFFER, -1.f, true, matrix);
 		gl::ColorMask(1, 1, 1, 1);
 		gl::DepthMask(1);

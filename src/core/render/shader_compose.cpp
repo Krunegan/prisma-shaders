@@ -294,7 +294,8 @@ Composed compose(GLenum type, const std::string &name, const std::string &luanti
 	if (replace || extend || patch) {
 		out += "#line 1 1\n" + std::string(api::GLSL) + options::glsl();
 		if (type == GL_FRAGMENT_SHADER)
-			out += api::SHADOW_GLSL;
+			out += api::SHADOW_GLSL + std::string("#define PRISMA_GAME_FRAGMENT 1\n");
+		out += api::SURFACES_GLSL;
 		if (pack->world) {
 			out += api::WORLD_GLSL;
 			for (const pack::Buffer &b : pack->buffers)

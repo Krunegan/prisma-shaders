@@ -159,6 +159,21 @@ void *library_symbol(Library, const char *symbol)
 	return dlsym(RTLD_NEXT, symbol);
 }
 
+bool find_symbols(Symbol *, int)
+{
+	return false;
+}
+
+bool redirect_entry(const Symbol &, void *, void *)
+{
+	return false;
+}
+
+bool redirect_calls(void *, void *, int)
+{
+	return false;
+}
+
 fs::path game_data_dir()
 {
 	std::error_code ec;

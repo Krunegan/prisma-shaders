@@ -11,6 +11,7 @@ namespace prisma::api {
 const char *const GLSL = embedded::api_glsl;
 const char *const SHADOW_GLSL = embedded::shadows_glsl;
 const char *const WORLD_GLSL = embedded::world_glsl;
+const char *const SURFACES_GLSL = embedded::surfaces_glsl;
 
 static const char *const k_names[F_COUNT] = {
 	"viewMatrix", "viewMatrixInverse", "projectionMatrix", "projectionMatrixInverse", "prevViewMatrix",

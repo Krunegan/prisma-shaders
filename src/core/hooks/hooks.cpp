@@ -12,6 +12,7 @@
 #include "core/platform/platform.hpp"
 #include "core/render/screen.hpp"
 #include "core/render/voxels.hpp"
+#include "core/nodes/nodes.hpp"
 #include "core/hooks/sdl.hpp"
 #include "core/tracking/tracker.hpp"
 
@@ -274,6 +275,7 @@ static void APIENTRY hk_glDeleteTextures(GLsizei n, const GLuint *textures)
 		tracker::on_delete_texture(textures[i]);
 		pipeline::on_texture_deleted(textures[i]);
 		voxels::on_delete_texture(textures[i]);
+		nodes::on_delete_texture(textures[i]);
 	}
 	REAL(o_glDeleteTextures)(n, textures);
 }
@@ -284,6 +286,16 @@ static void APIENTRY hk_glTexImage2D(GLenum target, GLint level, GLint internal_
 	HOOK_COST;
 	tracker::on_tex_image(target, level, (GLenum)internal_format, w, h);
 	REAL(o_glTexImage2D)(target, level, internal_format, w, h, border, format, type, pixels);
+}
+
+GLFN(void, glGenTextures, (GLsizei, GLuint *))
+
+static void APIENTRY hk_glGenTextures(GLsizei n, GLuint *textures)
+{
+	HOOK_COST;
+	REAL(o_glGenTextures)(n, textures);
+	if (n == 1)
+		nodes::on_new_texture(textures[0]);
 }
 
 // ---------------------------------------------------------------- shaders
@@ -766,6 +778,7 @@ struct ProcHook {
 
 static ProcHook g_procs[] = {
 	IMP(glDrawElements), IMP(glDrawArrays), IMP(glClear), IMP(glViewport), IMP(glBindTexture), IMP(glTexImage2D), IMP(glDeleteTextures),
+	IMP(glGenTextures),
 	IMP(glEnable), IMP(glDisable), IMP(glCullFace), IMP(glFrontFace), IMP(glDrawBuffer), IMP(glReadBuffer),
 
 	DYN(glCreateShader), DYN(glShaderSource), DYN(glCompileShader), DYN(glAttachShader), DYN(glLinkProgram), DYN(glDeleteProgram),

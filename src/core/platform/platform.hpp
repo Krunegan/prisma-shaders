@@ -24,8 +24,10 @@ namespace prisma::platform {
 
 // Libraries by role, whatever their file is called on each system
 enum class Library {
-	sdl, // SDL2.dll / libSDL2-2.0.so.0
-	gl,  // opengl32.dll / libGL.so.1
+	sdl,  // SDL2.dll / libSDL2-2.0.so.0
+	gl,   // opengl32.dll / libGL.so.1
+	zstd, // libzstd.dll (Windows only)
+	zlib, // zlib1.dll (Windows only)
 };
 
 // A symbol of `library` that the game imports, routed to `detour`.
@@ -51,6 +53,18 @@ bool interpose(Interpose (&list)[N])
 
 // The real function `symbol` of `library` (already loaded by the game).
 void *library_symbol(Library library, const char *symbol);
+
+// The game's own functions and tables, by their mangled names. Only the
+// official Windows build keeps them.
+struct Symbol {
+	const char *name;
+	void *address = nullptr;
+	size_t size = 0;
+};
+bool find_symbols(Symbol *list, int count);
+bool redirect_entry(const Symbol &table, void *function, void *detour);
+// Changes nothing unless there are exactly `expected` calls
+bool redirect_calls(void *function, void *detour, int expected);
 
 // Luanti's data: the folder with client/shaders and fonts. On Windows the
 // parent of bin/; on Linux that too for a "run in place" build, otherwise

@@ -26,6 +26,9 @@ extern const char *const GLSL;
 extern const char *const SHADOW_GLSL;
 // GLSL: the world grid's samplers and lookups (worldColor, worldLight...)
 extern const char *const WORLD_GLSL;
+// GLSL: what things are made of (PRISMA_SURFACE_*) and, with PRISMA_GAME_FRAGMENT
+// defined, nodeSurface()
+extern const char *const SURFACES_GLSL;
 
 // Texture units the shadow maps and the overhead map are bound to for game
 // shaders: Luanti's own materials use the first few
@@ -37,6 +40,11 @@ constexpr int WORLD_UNIT = 20, WORLD_LIGHT_UNIT = 21, WORLD_BUFFER_UNIT = 22;
 constexpr int WORLD_BUFFERS = 5; // how many a pack may have
 // The pack's 2D buffers that game shaders read (game = true)
 constexpr int GAME_BUFFER_UNIT = WORLD_BUFFER_UNIT + WORLD_BUFFERS, GAME_BUFFERS = 3;
+// What the grid's nodes and the textures' layers are made of
+constexpr int WORLD_SURFACE_UNIT = GAME_BUFFER_UNIT + GAME_BUFFERS, SURFACE_UNIT = WORLD_SURFACE_UNIT + 1;
+// The skins of its nodes (nodes/skins.hpp). A card has at least 48 units
+constexpr int WORLD_SKIN_UNIT = SURFACE_UNIT + 1, SKINS_UNIT = WORLD_SKIN_UNIT + 1, TILES_UNIT = SKINS_UNIT + 1;
+static_assert(TILES_UNIT < 48);
 
 enum Field {
 	F_viewMatrix,

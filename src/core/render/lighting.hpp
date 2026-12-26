@@ -50,7 +50,7 @@ GLuint shadow_texture();      // latest direction; 0 if not drawn this frame
 GLuint shadow_texture_prev(); // previous direction (blended, see lighting.cpp)
 GLuint gbuffer_texture(); // 0 if not drawn this frame
 GLuint gbuffer_light_texture(); // the G-buffer's light banks and liquids; 0 if not drawn
-GLuint gbuffer_material_texture(); // the G-buffer's material ids (R8); 0 if not drawn
+GLuint gbuffer_material_texture(); // the G-buffer's material ids and the sky seen (RG8); 0 if not drawn
 GLuint overhead_texture(); // the world from above; 0 if not drawn this frame
 
 } // namespace prisma::lighting

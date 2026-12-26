@@ -3,6 +3,8 @@
 #include "core/render/voxels.hpp"
 #include "core/dev/developer.hpp"
 #include "core/hooks/glapi.hpp"
+#include "core/nodes/nodes.hpp"
+#include "core/nodes/skins.hpp"
 #include "core/tracking/tracker.hpp"
 #include "common/ini.hpp"
 #include "common/log.hpp"
@@ -429,6 +431,8 @@ static int floor_div(int a, int b)
 // ---------------------------------------------------------------- uploads
 
 static bool g_enabled = false;
+static unsigned g_look_stamp = 1; // grows when textures are measured
+static unsigned g_known_session = 0; // the nodes::session() the grid was begun for
 // The grid as the last frame left it
 static bool g_last_available = false;
 constexpr Vec3 k_nowhere{-1e6f, -1e6f, -1e6f};
@@ -488,7 +492,7 @@ void init(const std::filesystem::path &ini)
 
 void on_upload(GLenum target, GLsizeiptr size, const void *data, bool partial)
 {
-	if (!g_enabled || (target != GL_ARRAY_BUFFER_ && target != GL_ELEMENT_ARRAY_BUFFER_))
+	if (!g_enabled || (target != GL_ARRAY_BUFFER_ && target != GL_ELEMENT_ARRAY_BUFFER_) || nodes::available())
 		return;
 	GLuint buffer = tracker::bound_buffer(target);
 	if (!buffer)
@@ -655,6 +659,8 @@ void set_enabled(bool on)
 	g_bricks.clear();
 	g_tiles.clear();
 	g_tile_ids.clear();
+	g_look_stamp++;
+	g_known_session = 0;
 	g_versions++;
 	g_last_available = false;
 	g_last_origin = k_nowhere; // what the pack's buffers held is of no use
@@ -1286,7 +1292,7 @@ static bool is_far(const geometry::Draw &d)
 
 void on_block_draw(const geometry::Draw &d)
 {
-	if (!g_enabled || !d.vbo || !d.ibo)
+	if (!g_enabled || !d.vbo || !d.ibo || nodes::available())
 		return;
 	Key key;
 	key.vbo = d.vbo;
@@ -1345,6 +1351,7 @@ static void forget_far(const Vec3 &camera)
 {
 	if (g_frame % 240)
 		return;
+	nodes::forget_far(camera);
 	auto far = [](uint64_t key, int shift, float at) {
 		const int brick = (int)(key >> shift & 0x1FFFFF) - (1 << 20);
 		return std::fabs((float)(brick * BRICK) - at) > 320;
@@ -1359,6 +1366,7 @@ static void forget_far(const Vec3 &camera)
 
 void on_frame_end()
 {
+	nodes::collect();
 	if (!g_enabled)
 		return;
 	commit();
@@ -1607,7 +1615,7 @@ static bool read_measure()
 
 // ---------------------------------------------------------------- the grid
 
-static GLuint g_tex = 0, g_light_tex = 0;
+static GLuint g_tex = 0, g_light_tex = 0, g_surface_tex = 0, g_skin_tex = 0;
 static int g_w = 0, g_h = 0;
 // The brick each part of the textures holds, and its version. The textures
 // wrap around: a brick keeps its place while the camera moves.
@@ -1634,6 +1642,16 @@ GLuint light_texture()
 	return g_light_tex;
 }
 
+GLuint surface_texture()
+{
+	return g_surface_tex;
+}
+
+GLuint skin_texture()
+{
+	return g_skin_tex;
+}
+
 // A hash of what goes to the textures for a brick
 static uint64_t hash(uint64_t content, const unsigned char *bytes, size_t size)
 {
@@ -1657,8 +1675,12 @@ static void clear_grid()
 		gl::BindTexture(GL_TEXTURE_3D_, t);
 		gl::TexSubImage3D(GL_TEXTURE_3D_, 0, 0, 0, 0, g_w, g_h, g_w, GL_RGBA, GL_UNSIGNED_BYTE, zeros.data());
 	}
+	gl::BindTexture(GL_TEXTURE_3D_, g_surface_tex);
+	gl::TexSubImage3D(GL_TEXTURE_3D_, 0, 0, 0, 0, g_w, g_h, g_w, GL_RED, GL_UNSIGNED_BYTE, zeros.data());
+	gl::BindTexture(GL_TEXTURE_3D_, g_skin_tex);
+	gl::TexSubImage3D(GL_TEXTURE_3D_, 0, 0, 0, 0, g_w, g_h, g_w, GL_RG, GL_UNSIGNED_BYTE, zeros.data());
 	Slot empty;
-	empty.content = g_nothing = hash(k_hash, zeros.data(), BRICK_CELLS * 8);
+	empty.content = g_nothing = hash(k_hash, zeros.data(), BRICK_CELLS * 11);
 	std::fill(g_slots.begin(), g_slots.end(), empty);
 	std::fill(g_kinds.begin(), g_kinds.end(), (uint8_t)0);
 }
@@ -1674,12 +1696,14 @@ static bool targets(const Request &r)
 		warned = true;
 		return false;
 	}
-	for (GLuint *t : {&g_tex, &g_light_tex}) {
+	for (GLuint *t : {&g_tex, &g_light_tex, &g_surface_tex, &g_skin_tex}) {
 		if (*t)
 			gl::DeleteTextures(1, t);
 		gl::GenTextures(1, t);
 		gl::BindTexture(GL_TEXTURE_3D_, *t);
-		gl::TexImage3D(GL_TEXTURE_3D_, 0, GL_RGBA8, r.width, r.height, r.width, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+		const GLenum format = t == &g_surface_tex ? GL_RED : t == &g_skin_tex ? GL_RG : GL_RGBA;
+		gl::TexImage3D(GL_TEXTURE_3D_, 0, format == GL_RED ? GL_R8 : format == GL_RG ? GL_RG8 : GL_RGBA8, r.width,
+			r.height, r.width, 0, format, GL_UNSIGNED_BYTE, nullptr);
 		gl::TexParameteri(GL_TEXTURE_3D_, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		gl::TexParameteri(GL_TEXTURE_3D_, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		for (GLenum wrap : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R_})
@@ -1699,7 +1723,9 @@ struct Node {
 	float rgb[3] = {}, area = 0;
 	float solid_area = 0, clear_area = 0; // of its area, by the tiles' coverage
 	float loose = 0; // of its area, not whole faces
-	uint8_t kind = 0, faces = 0;
+	uint8_t kind = 0, faces = 0, surface = 0;
+	bool ends = false; // a liquid, with something else right below it
+	uint16_t skin = 0;
 	int level = 0;
 	float glow[3] = {};
 	float shine[3] = {}, shining = 0; // the same of all its faces, by their strength
@@ -1708,10 +1734,152 @@ struct Node {
 static std::array<Node, BRICK_CELLS> g_nodes;
 static bool g_dark; // no light from the sky gets to anything drawn in the brick
 
+// The average colours of a node: the palette dyes one part of them
+struct Look {
+	unsigned stamp = 0;
+	struct Color {
+		float own[3] = {}, dyed[3] = {};
+	};
+	Color sides[6], all, glow;
+};
+static std::vector<Look> g_looks;
+
+static const Look &look_of(uint16_t id, const nodes::Definition &d)
+{
+	if (g_looks.size() < 65536)
+		g_looks.resize(65536);
+	Look &look = g_looks[id];
+	if (look.stamp == g_look_stamp)
+		return look;
+	look = {};
+	look.stamp = g_look_stamp;
+	auto linear = [](uint8_t c) { return c / 255.f * (c / 255.f); };
+	float shining = 0;
+	auto add = [&](Look::Color &color, const nodes::Tile &tile, const float rgb[3], float share) {
+		const bool dyed = d.dyed && !tile.has_color;
+		const uint8_t *tint = tile.has_color ? tile.color : d.color;
+		for (int k = 0; k < 3; k++)
+			(dyed ? color.dyed : color.own)[k] += rgb[k] * share * (dyed ? 1.f : linear(tint[k]));
+	};
+	auto find = [](const nodes::Tile &tile) -> const Tile * {
+		const nodes::Place place = nodes::place_of(tile);
+		return place.texture ? &g_tiles[tile_id(place.texture, place.layer, place.array)] : nullptr;
+	};
+	// Luanti's: top, bottom, right, left, back, front
+	static constexpr int k_tile[6] = {2, 3, 0, 1, 4, 5};
+	for (int side = 0; side < 6; side++) {
+		const nodes::Tile &base = d.tiles[k_tile[side]], &over = d.overlay[k_tile[side]];
+		const Tile *b = find(base);
+		const Tile base_tile = b ? *b : Tile{}; // a copy: find() may move them
+		const Tile *o = over.name.empty() ? nullptr : find(over);
+		const float covered = o && o->measured ? o->coverage : 0.f;
+		add(look.sides[side], base, base_tile.albedo, 1 - covered);
+		if (covered > 0)
+			add(look.sides[side], over, o->albedo, covered);
+		for (int k = 0; k < 3; k++) {
+			look.all.own[k] += look.sides[side].own[k] / 6;
+			look.all.dyed[k] += look.sides[side].dyed[k] / 6;
+		}
+		if (d.light && b) {
+			add(look.glow, base, base_tile.glow, base_tile.strength);
+			shining += base_tile.strength;
+		}
+		if (d.light && o) {
+			add(look.glow, over, o->glow, o->strength);
+			shining += o->strength;
+		}
+	}
+	if (const Tile *s = d.special.name.empty() || d.kind == KIND_LIQUID ? nullptr : find(d.special); s && d.light) {
+		add(look.glow, d.special, s->glow, s->strength);
+		shining += s->strength;
+	}
+	for (int k = 0; k < 3; k++) {
+		look.glow.own[k] = shining > 1e-6f ? look.glow.own[k] / shining : d.light ? 1.f : 0.f;
+		look.glow.dyed[k] = shining > 1e-6f ? look.glow.dyed[k] / shining : 0.f;
+	}
+	return look;
+}
+
+static void fill_known(int bx, int by, int bz)
+{
+	const nodes::Block *block = nodes::block(bx, by, bz);
+	if (!block)
+		return;
+	g_dark = block->dark;
+	const nodes::Block *below = nullptr;
+	bool looked = false;
+	uint16_t last = 0;
+	const nodes::Definition *d = &nodes::definition(0);
+	for (int i = 0; i < BRICK_CELLS; i++) {
+		const uint16_t id = block->id((size_t)i);
+		if (id != last) {
+			last = id;
+			d = &nodes::definition(id);
+		}
+		if (d->kind == KIND_EMPTY && !d->light)
+			continue;
+		Node &n = g_nodes[(size_t)i];
+		n.kind = d->kind;
+		n.level = d->light;
+		n.area = 1;
+		const uint8_t shown = block->shown.empty() ? 0 : block->shown[(size_t)i];
+		if (d->liquid) {
+			uint16_t under = nodes::ID_NOTHING;
+			if (i / BRICK % BRICK > 0) {
+				under = block->id((size_t)(i - BRICK));
+			} else {
+				if (!looked)
+					below = nodes::block(bx, by - 1, bz);
+				looked = true;
+				if (below)
+					under = below->id((size_t)(i + BRICK * (BRICK - 1)));
+			}
+			const nodes::Definition &u = nodes::definition(under);
+			n.ends = under != nodes::ID_NOTHING && !u.liquid && !u.opaque;
+		}
+		if (!shown && !d->light) {
+			for (float &c : n.rgb)
+				c = 0.1f;
+			continue;
+		}
+		n.surface = d->surface;
+		const uint8_t param2 = block->param2.empty() ? 0 : block->param2[(size_t)i];
+		if (d->kind != KIND_EMPTY && d->skinned)
+			n.skin = nodes::skin_of(id, param2);
+		const Look &look = look_of(id, *d);
+		float dye[3] = {1, 1, 1};
+		if (d->dyed)
+			if (const uint32_t *palette = nodes::palette(d->palette)) {
+				const uint32_t c = palette[param2];
+				for (int k = 0; k < 3; k++) {
+					const float v = (float)(c >> (16 - 8 * k) & 255) / 255.f;
+					dye[k] = v * v;
+				}
+			}
+		float weight = 0;
+		if (!d->turn && d->kind != KIND_PARTIAL)
+			for (int side = 0; side < 6; side++)
+				if (shown >> side & 1) {
+					weight++;
+					for (int k = 0; k < 3; k++)
+						n.rgb[k] += look.sides[side].own[k] + look.sides[side].dyed[k] * dye[k];
+				}
+		for (int k = 0; k < 3; k++) {
+			n.rgb[k] = weight > 0 ? n.rgb[k] / weight : look.all.own[k] + look.all.dyed[k] * dye[k];
+			n.glow[k] = look.glow.own[k] + look.glow.dyed[k] * dye[k];
+		}
+	}
+}
+
 static void fill(uint64_t key)
 {
 	g_nodes.fill(Node{});
 	g_dark = false;
+	if (nodes::available()) {
+		auto part = [&](int shift) { return (int)(key >> shift & 0x1FFFFF) - (1 << 20); };
+		fill_known(part(42), part(21), part(0));
+		return;
+	}
 	auto it = g_bricks.find(key);
 	if (it == g_bricks.end())
 		return;
@@ -1783,6 +1951,8 @@ static int wrap(int b, int count)
 static void send(uint64_t key, int bx, int by, int bz, Slot &slot)
 {
 	static std::array<unsigned char, BRICK_CELLS * 4> color, light;
+	static std::array<unsigned char, BRICK_CELLS> surface;
+	static std::array<unsigned char, BRICK_CELLS * 2> skin;
 	fill(key);
 	for (size_t i = 0; i < g_nodes.size(); i++) {
 		const Node &n = g_nodes[i];
@@ -1791,11 +1961,15 @@ static void send(uint64_t key, int bx, int by, int bz, Slot &slot)
 			light[i * 4 + (size_t)k] = to_byte(n.glow[k]);
 		}
 		// A liquid is drawn from below only where it ends (face 3: -y)
-		const bool ends = n.kind == KIND_LIQUID && (n.faces & 8);
+		const bool ends = n.ends || (n.kind == KIND_LIQUID && (n.faces & 8));
+		surface[i] = n.surface;
+		skin[i * 2] = (unsigned char)n.skin;
+		skin[i * 2 + 1] = (unsigned char)(n.skin >> 8);
 		color[i * 4 + 3] = (unsigned char)(n.kind | (ends ? 64 : 0) | (g_dark ? 128 : 0));
 		light[i * 4 + 3] = (unsigned char)(n.level * 17);
 	}
-	const uint64_t content = hash(hash(k_hash, color.data(), color.size()), light.data(), light.size());
+	uint64_t content = hash(hash(k_hash, color.data(), color.size()), light.data(), light.size());
+	content = hash(hash(content, surface.data(), surface.size()), skin.data(), skin.size());
 	const bool same = slot.content == content;
 	slot.brick = key;
 	slot.content = content;
@@ -1809,6 +1983,10 @@ static void send(uint64_t key, int bx, int by, int bz, Slot &slot)
 	gl::TexSubImage3D(GL_TEXTURE_3D_, 0, x, y, z, BRICK, BRICK, BRICK, GL_RGBA, GL_UNSIGNED_BYTE, color.data());
 	gl::BindTexture(GL_TEXTURE_3D_, g_light_tex);
 	gl::TexSubImage3D(GL_TEXTURE_3D_, 0, x, y, z, BRICK, BRICK, BRICK, GL_RGBA, GL_UNSIGNED_BYTE, light.data());
+	gl::BindTexture(GL_TEXTURE_3D_, g_surface_tex);
+	gl::TexSubImage3D(GL_TEXTURE_3D_, 0, x, y, z, BRICK, BRICK, BRICK, GL_RED, GL_UNSIGNED_BYTE, surface.data());
+	gl::BindTexture(GL_TEXTURE_3D_, g_skin_tex);
+	gl::TexSubImage3D(GL_TEXTURE_3D_, 0, x, y, z, BRICK, BRICK, BRICK, GL_RG, GL_UNSIGNED_BYTE, skin.data());
 	g_stats.bricks++;
 }
 
@@ -1827,11 +2005,12 @@ static void dump(int ox, int oy, int oz)
 				fill(brick_key(floor_div(x0, BRICK), floor_div(y0, BRICK), floor_div(z0, BRICK)));
 				for (int i = 0; i < BRICK_CELLS; i++) {
 					const Node &n = g_nodes[(size_t)i];
-					if (!n.kind)
+					if (!n.kind && !n.level)
 						continue;
-					std::snprintf(line, sizeof line, "cell %d %d %d %d %d %d %d %d %d\n", x0 + i % BRICK,
-						y0 + i / BRICK % BRICK, z0 + i / (BRICK * BRICK), n.kind, n.level, to_byte(n.rgb[0] / n.area),
-						to_byte(n.rgb[1] / n.area), to_byte(n.rgb[2] / n.area), n.faces);
+					std::snprintf(line, sizeof line, "cell %d %d %d %d %d %d %d %d %d %d %d %d %s\n", x0 + i % BRICK,
+						y0 + i / BRICK % BRICK, z0 + i / (BRICK * BRICK), n.kind, n.level, to_byte(n.rgb[0] / std::max(n.area, 1e-6f)),
+						to_byte(n.rgb[1] / std::max(n.area, 1e-6f)), to_byte(n.rgb[2] / std::max(n.area, 1e-6f)), n.faces, to_byte(n.glow[0]),
+						to_byte(n.glow[1]), to_byte(n.glow[2]), nodes::k_surface_names[n.surface]);
 					out << line;
 				}
 			}
@@ -1887,6 +2066,8 @@ static bool in_plain_view(const GameState &s, const Cell &cell)
 // it is one that isn't drawn though it is in plain view. A few bricks a frame.
 static void find_emptied(const GameState &s, int bx0, int by0, int bz0)
 {
+	if (nodes::available())
+		return;
 	static size_t turn = 0;
 	const int nx = g_w / BRICK, ny = g_h / BRICK;
 	const double now = uptime();
@@ -1950,6 +2131,26 @@ void render(const Request &request, GameState &s)
 	}
 
 	forget_far(s.camera_pos);
+	const bool known = nodes::available();
+	if (known) {
+		static bool waiting = false;
+		if (g_known_session != nodes::session()) {
+			g_known_session = nodes::session();
+			waiting = true;
+			g_looks.clear();
+			g_look_stamp++;
+			nodes::forget_skins();
+			for (Slot &slot : g_slots)
+				slot.version = ~0u;
+		}
+		if (waiting && nodes::newest() != 0 &&
+				nodes::block((int)std::floor(s.camera_pos.x / BRICK), (int)std::floor(s.camera_pos.y / BRICK),
+					(int)std::floor(s.camera_pos.z / BRICK))) {
+			waiting = false;
+			g_hurry_from = uptime();
+			g_began = true;
+		}
+	}
 
 	// Tiles from textures not seen before, one texture at a time. Their cells
 	// are grey until then.
@@ -1991,6 +2192,11 @@ void render(const Request &request, GameState &s)
 			any = changed[i] = true;
 		return true;
 	});
+	if (measured && known) {
+		g_look_stamp++;
+		for (Slot &slot : g_slots)
+			slot.version = ~0u;
+	}
 	if (any)
 		// A tile's light or colour is now known, or known better: again
 		// every brick that has it
@@ -2038,8 +2244,13 @@ void render(const Request &request, GameState &s)
 			for (int x = bx0; x < bx0 + nx; x++) {
 				Slot &slot = g_slots[(size_t)((wrap(z, nz) * ny + wrap(y, ny)) * nx + wrap(x, nx))];
 				const uint64_t key = brick_key(x, y, z);
-				auto it = g_bricks.find(key);
-				const unsigned version = it == g_bricks.end() ? 0 : it->second.version;
+				unsigned version = 0;
+				if (known) {
+					const nodes::Block *block = nodes::block(x, y, z);
+					version = block ? block->version : 0;
+				} else if (auto it = g_bricks.find(key); it != g_bricks.end()) {
+					version = it->second.version;
+				}
 				if (slot.brick == key && slot.version == version)
 					continue;
 				if (!version && slot.content == g_nothing) {
@@ -2070,6 +2281,7 @@ void render(const Request &request, GameState &s)
 		work[i].slot->version = work[i].version;
 	}
 
+	nodes::draw_skins();
 	for (size_t i = 0; i < std::size(k_unpack); i++)
 		gl::PixelStorei(k_unpack[i], unpack[i]);
 	gl::BindBuffer(GL_PIXEL_UNPACK_BUFFER_, (GLuint)unpack_buffer);
@@ -2115,7 +2327,7 @@ void render(const Request &request, GameState &s)
 	g_last_available = true;
 
 	static double since = -1;
-	if (since < 0 && !g_pieces.empty())
+	if (since < 0 && (known ? nodes::newest() != 0 : !g_pieces.empty()))
 		since = uptime();
 	if (g_dump_at > 0 && since >= 0 && uptime() - since >= g_dump_at) {
 		g_dump_at = 0;

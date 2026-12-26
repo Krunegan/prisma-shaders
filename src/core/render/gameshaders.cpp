@@ -3,6 +3,7 @@
 #include "core/render/gameshaders.hpp"
 #include "core/render/shader_compose.hpp"
 #include "core/render/lighting.hpp"
+#include "core/nodes/nodes.hpp"
 #include "core/dev/trace.hpp"
 #include "core/pack/api.hpp"
 #include "core/hooks/glapi.hpp"
@@ -56,6 +57,8 @@ struct Program {
 	options::Locations opts;
 	bool uses_prisma = false; // api or options
 	bool uses_maps = false; // samples shadowTex, shadowTexPrev or overheadTex
+	GLint surface_base = -1; // prismaSurfaceBase
+	int surface_base_sent = -2;
 	unsigned long long stamp = ~0ull;
 
 	void query(GLuint program)
@@ -84,7 +87,13 @@ struct Program {
 		// where the passes leave them bound
 		std::vector<std::pair<std::string, int>> samplers;
 		if (g_pack && g_pack->world)
-			samplers = {{"worldTex", api::WORLD_UNIT}, {"worldLightTex", api::WORLD_LIGHT_UNIT}};
+			samplers = {{"worldTex", api::WORLD_UNIT}, {"worldLightTex", api::WORLD_LIGHT_UNIT},
+				{"worldSurfaceTex", api::WORLD_SURFACE_UNIT}, {"worldSkinTex", api::WORLD_SKIN_UNIT},
+				{"worldSkinsTex", api::SKINS_UNIT}, {"worldTilesTex", api::TILES_UNIT}};
+		surface_base = gl::GetUniformLocation(program, "prismaSurfaceBase");
+		surface_base_sent = -2;
+		if (surface_base >= 0)
+			samplers.push_back({"nodeSurfaceTex", api::SURFACE_UNIT});
 		if (g_pack) {
 			int world_unit = api::WORLD_BUFFER_UNIT, game_unit = api::GAME_BUFFER_UNIT;
 			for (const pack::Buffer &b : g_pack->buffers)
@@ -509,6 +518,25 @@ static void bind_shadow_maps(unsigned long long frame)
 	gl::ActiveTexture((GLenum)active);
 }
 
+static void bind_surfaces(unsigned long long frame)
+{
+	static unsigned long long bound = ~0ull;
+	if (bound == frame)
+		return;
+	bound = frame;
+	GLint active = 0, unpack = 0, alignment = 4;
+	gl::GetIntegerv(GL_ACTIVE_TEXTURE, &active);
+	gl::GetIntegerv(0x88EF /* GL_PIXEL_UNPACK_BUFFER_BINDING */, &unpack);
+	gl::GetIntegerv(0x0CF5 /* GL_UNPACK_ALIGNMENT */, &alignment);
+	gl::BindBuffer(0x88EC /* GL_PIXEL_UNPACK_BUFFER */, 0);
+	gl::PixelStorei(0x0CF5, 4);
+	gl::ActiveTexture(GL_TEXTURE0 + api::SURFACE_UNIT);
+	gl::BindTexture(GL_TEXTURE_2D, nodes::surface_texture());
+	gl::PixelStorei(0x0CF5, alignment);
+	gl::BindBuffer(0x88EC, (GLuint)unpack);
+	gl::ActiveTexture((GLenum)active);
+}
+
 void invalidate_shadow_maps()
 {
 	g_shadow_maps_frame = ~0ull;
@@ -517,8 +545,19 @@ void invalidate_shadow_maps()
 void before_draw(GLuint program, const GameState &state, unsigned long long frame)
 {
 	auto it = g_programs.find(program);
-	if (it == g_programs.end() || !it->second.uses_prisma)
+	if (it == g_programs.end() || !(it->second.uses_prisma || it->second.surface_base >= 0))
 		return;
+	if (it->second.surface_base >= 0) {
+		bind_surfaces(frame);
+		GLuint texture = tracker::bound_texture(0, GL_TEXTURE_2D_ARRAY);
+		if (!texture)
+			texture = tracker::bound_texture(0, GL_TEXTURE_2D);
+		const int base = nodes::surface_base(texture);
+		if (base != it->second.surface_base_sent) {
+			it->second.surface_base_sent = base;
+			gl::Uniform1i(it->second.surface_base, base);
+		}
+	}
 	if (it->second.uses_maps)
 		bind_shadow_maps(frame);
 	if (it->second.stamp == frame)
@@ -531,7 +570,7 @@ void before_draw(GLuint program, const GameState &state, unsigned long long fram
 bool uses_api(GLuint program)
 {
 	auto it = g_programs.find(program);
-	return it != g_programs.end() && it->second.uses_prisma;
+	return it != g_programs.end() && (it->second.uses_prisma || it->second.surface_base >= 0);
 }
 
 } // namespace prisma::gameshaders

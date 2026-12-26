@@ -12,6 +12,7 @@
 #include "core/hooks/glapi.hpp"
 #include "core/render/lighting.hpp"
 #include "core/render/voxels.hpp"
+#include "core/nodes/skins.hpp"
 #include "common/log.hpp"
 #include "core/pack/options.hpp"
 #include "core/pack/passglsl.hpp"
@@ -34,7 +35,8 @@ struct CompiledPass {
 	GLuint program = 0;
 	GLint color_tex = -1, depth_tex = -1, shadow_tex = -1, shadow_tex_prev = -1, gbuffer_tex = -1, target_size = -1;
 	GLint sky_tex = -1, gbuffer_light_tex = -1, overhead_tex = -1, gbuffer_material_tex = -1;
-	GLint world_tex = -1, world_light_tex = -1;
+	GLint world_tex = -1, world_light_tex = -1, world_surface_tex = -1;
+	GLint world_skin_tex = -1, world_skins_tex = -1, world_tiles_tex = -1;
 	int target = -1; // index into g_buffers; -1 = the scene
 	bool compute = false;
 	bool sky = false; // `#prisma sky`
@@ -325,6 +327,10 @@ static void build_passes(bool depth_zero_to_one)
 		cp.gbuffer_material_tex = gl::GetUniformLocation(prog, "gbufferMaterialTex");
 		cp.world_tex = gl::GetUniformLocation(prog, "worldTex");
 		cp.world_light_tex = gl::GetUniformLocation(prog, "worldLightTex");
+		cp.world_surface_tex = gl::GetUniformLocation(prog, "worldSurfaceTex");
+		cp.world_skin_tex = gl::GetUniformLocation(prog, "worldSkinTex");
+		cp.world_skins_tex = gl::GetUniformLocation(prog, "worldSkinsTex");
+		cp.world_tiles_tex = gl::GetUniformLocation(prog, "worldTilesTex");
 		cp.target_size = gl::GetUniformLocation(prog, "targetSize");
 		for (const pack::Buffer &b : g_pack.buffers)
 			cp.buffer_tex.push_back(gl::GetUniformLocation(prog, b.id.c_str()));
@@ -642,6 +648,16 @@ static void bind_buffers(const CompiledPass &p, bool world_available)
 		gl::ActiveTexture(GL_TEXTURE0 + k_world_unit + 1);
 		gl::BindTexture(GL_TEXTURE_3D_, world_available ? voxels::light_texture() : 0);
 	}
+	auto more = [&](GLint sampler, int unit, GLenum target, GLuint texture) {
+		gl::ActiveTexture(GL_TEXTURE0 + (GLenum)unit);
+		gl::BindTexture(target, world_available ? texture : 0);
+		if (sampler >= 0)
+			gl::Uniform1i(sampler, unit);
+	};
+	more(p.world_surface_tex, api::WORLD_SURFACE_UNIT, GL_TEXTURE_3D_, voxels::surface_texture());
+	more(p.world_skin_tex, api::WORLD_SKIN_UNIT, GL_TEXTURE_3D_, voxels::skin_texture());
+	more(p.world_skins_tex, api::SKINS_UNIT, GL_TEXTURE_2D, nodes::skins_texture());
+	more(p.world_tiles_tex, api::TILES_UNIT, GL_TEXTURE_2D, nodes::tiles_texture());
 	if (p.world_tex >= 0)
 		gl::Uniform1i(p.world_tex, k_world_unit);
 	if (p.world_light_tex >= 0)

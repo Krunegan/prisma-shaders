@@ -287,7 +287,7 @@ void main()
 	}
 	vec4 t = textureLod(src, texcoord, float(lod));
 	if (mode == 3) {
-		fragColor = vec4(palette(int(t.r * 255.0 + 0.5)), 1.0);
+		fragColor = vec4(palette(int(t.r * 255.0 + 0.5) & 7), 1.0);
 		return;
 	}
 	vec4 v = t;

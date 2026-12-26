@@ -17,6 +17,8 @@
 	X(GLenum, GetError, ()) \
 	X(void, DepthMask, (GLboolean)) \
 	X(void, ColorMask, (GLboolean, GLboolean, GLboolean, GLboolean)) \
+	X(void, BlendFuncSeparate, (GLenum, GLenum, GLenum, GLenum)) \
+	X(void, BlendEquationSeparate, (GLenum, GLenum)) \
 	X(void, PolygonMode, (GLenum, GLenum)) \
 	X(void, Viewport, (GLint, GLint, GLsizei, GLsizei)) \
 	X(void, ActiveTexture, (GLenum)) \
@@ -24,6 +26,7 @@
 	X(void, GenTextures, (GLsizei, GLuint *)) \
 	X(void, DeleteTextures, (GLsizei, const GLuint *)) \
 	X(void, TexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) \
+	X(void, TexSubImage2D, (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
 	X(void, TexParameteri, (GLenum, GLenum, GLint)) \
 	X(void, GenFramebuffers, (GLsizei, GLuint *)) \
 	X(void, DeleteFramebuffers, (GLsizei, const GLuint *)) \
@@ -194,6 +197,10 @@ constexpr GLenum GL_POLYGON_MODE = 0x0B40;
 constexpr GLenum GL_FRONT_AND_BACK = 0x0408;
 constexpr GLenum GL_FILL = 0x1B02;
 constexpr GLenum GL_BLEND = 0x0BE2;
+constexpr GLenum GL_BLEND_SRC_RGB = 0x80C9, GL_BLEND_DST_RGB = 0x80C8;
+constexpr GLenum GL_BLEND_SRC_ALPHA = 0x80CB, GL_BLEND_DST_ALPHA = 0x80CA;
+constexpr GLenum GL_BLEND_EQUATION_RGB = 0x8009, GL_BLEND_EQUATION_ALPHA = 0x883D;
+constexpr GLenum GL_ZERO = 0, GL_SRC_COLOR = 0x0300, GL_FUNC_ADD = 0x8006;
 constexpr GLenum GL_DEPTH_TEST = 0x0B71;
 constexpr GLenum GL_CULL_FACE = 0x0B44;
 constexpr GLenum GL_SCISSOR_TEST = 0x0C11;
@@ -238,6 +245,9 @@ constexpr GLenum GL_PIXEL_PACK_BUFFER = 0x88EB;
 constexpr GLenum GL_PIXEL_PACK_BUFFER_BINDING = 0x88ED;
 constexpr GLenum GL_STREAM_READ = 0x88E1;
 constexpr GLbitfield GL_MAP_READ_BIT = 0x0001;
+constexpr GLenum GL_TEXTURE_MAX_LEVEL = 0x813D;
+constexpr GLenum GL_RG = 0x8227, GL_RG8 = 0x822B;
+constexpr GLenum GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS = 0x8B4D;
 constexpr GLenum GL_NEAREST_MIPMAP_NEAREST = 0x2700;
 constexpr GLenum GL_LINEAR_MIPMAP_LINEAR = 0x2703;
 constexpr GLenum GL_R8 = 0x8229;

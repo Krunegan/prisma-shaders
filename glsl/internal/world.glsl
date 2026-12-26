@@ -6,6 +6,10 @@
 // around, so read them only through these functions.
 uniform sampler3D worldTex;      // rgb: average colour (square root of linear), a: kind and more (worldKindOf)
 uniform sampler3D worldLightTex; // rgb: colour of its light (the same), a: light_source / 15
+uniform sampler3D worldSurfaceTex; // r: PRISMA_SURFACE_* / 255
+uniform sampler3D worldSkinTex;    // rg: the skin of the node, 0 = none known
+uniform sampler2D worldSkinsTex;   // a texel for each side of each skin: its tile, and how it is turned
+uniform sampler2D worldTilesTex;   // the tiles, of 16 x 16 texels
 
 const int PRISMA_CELL_EMPTY = 0;       // air, or never drawn by Luanti
 const int PRISMA_CELL_SOLID = 1;       // a whole opaque cube
@@ -98,4 +102,55 @@ vec4 worldLight(ivec3 cell)
 		return vec4(0.0);
 	vec4 c = texelFetch(worldLightTex, worldTexel(cell), 0);
 	return vec4(c.rgb * c.rgb, floor(c.a * 15.0 + 0.5));
+}
+
+// What it is made of: PRISMA_SURFACE_*. Unknown where no light gets to it.
+int worldSurface(ivec3 cell)
+{
+	if (!worldInside(cell))
+		return PRISMA_SURFACE_UNKNOWN;
+	return int(texelFetch(worldSurfaceTex, worldTexel(cell), 0).r * 255.0 + 0.5);
+}
+
+// The texture of a node where `point` (absolute) is on the side that looks
+// towards `normal`. rgb: its colour (linear), a: 0 where it is cut out.
+// `level`: 0 = whole, up to 4 = its mean, for what is far.
+vec4 worldTexture(ivec3 cell, vec3 normal, vec3 point, float level)
+{
+	int kind;
+	vec4 mean = vec4(worldColor(cell, kind), 1.0);
+	if (!worldInside(cell))
+		return mean;
+	ivec2 id = ivec2(texelFetch(worldSkinTex, worldTexel(cell), 0).rg * 255.0 + 0.5);
+	int skin = id.x + id.y * 256;
+	if (skin == 0)
+		return mean;
+	vec3 at = clamp(point - vec3(cell), -0.499, 0.499), way = abs(normal);
+	int side;
+	vec2 uv;
+	if (way.x > max(way.y, way.z)) {
+		side = normal.x > 0.0 ? 0 : 1;
+		uv = vec2(normal.x > 0.0 ? at.z : -at.z, -at.y);
+	} else if (way.y > way.z) {
+		side = normal.y > 0.0 ? 2 : 3;
+		uv = vec2(at.x, normal.y > 0.0 ? -at.z : at.z);
+	} else {
+		side = normal.z > 0.0 ? 4 : 5;
+		uv = vec2(normal.z > 0.0 ? -at.x : at.x, -at.y);
+	}
+	ivec3 face = ivec3(texelFetch(worldSkinsTex, ivec2((skin & 127) * 8 + side, skin >> 7), 0).rgb * 255.0 + 0.5);
+	int tile = face.x + face.y * 256;
+	if (tile == 0)
+		return mean;
+	if ((face.z & 1) != 0)
+		uv = uv.yx;
+	if ((face.z & 2) != 0)
+		uv.x = -uv.x;
+	if ((face.z & 4) != 0)
+		uv.y = -uv.y;
+	int l = clamp(int(level + 0.5), 0, 4), size = 16 >> l;
+	ivec2 texel = ivec2(tile & 127, tile >> 7) * size + clamp(ivec2((uv + 0.5) * float(size)), 0, size - 1);
+	vec4 c = texelFetch(worldTilesTex, texel, l);
+	c.rgb /= max(c.a, 1e-3);
+	return vec4(c.rgb * c.rgb, c.a);
 }

@@ -235,12 +235,16 @@ float gbufferBlockLight(vec2 uv);
 bool gbufferLiquid(vec2 uv);
 bool gbufferCovered(vec2 uv);
 int gbufferMaterial(vec2 uv);
+int gbufferSurface(vec2 uv);
+float gbufferSky(vec2 uv);
 float overheadHeight(vec3 playerPos);
 float overheadExposure(vec3 playerPos, float margin);
 ivec3 worldCellAt(vec3 playerPos);
 bool worldInside(ivec3 cell);
 vec3 worldColor(ivec3 cell, out int kind);
 vec4 worldLight(ivec3 cell);
+int worldSurface(ivec3 cell);
+vec4 worldTexture(ivec3 cell, vec3 normal, vec3 point, float level);
 ```
 
 Check `prisma.shadowAvailable` and `prisma.overheadAvailable` before sampling
@@ -361,7 +365,7 @@ texture separates skylight and block light and marks liquid surfaces.
 |---|---|
 | `gbufferTex` | `rgb`: encoded world normal; `a`: fraction of light from the sky |
 | `gbufferLightTex` | `r`: skylight; `g`: block light; `b`: liquid surface flag; `a`: geometry coverage |
-| `gbufferMaterialTex` | `r`: material ID divided by 255 |
+| `gbufferMaterialTex` | `r`: material ID plus 8 times the surface ID, divided by 255; `g`: how much sky shows. Read it with the functions below |
 
 `gbufferMaterial(uv)` returns one of these constants:
 
@@ -380,6 +384,13 @@ nodes that are not liquids (`use_texture_alpha = "blend"`) and translucent
 entities are regular nodes and entities in the G-buffer where their texture is
 at least half opaque; where it is less opaque, the G-buffer keeps what is
 behind them. `depthTex` holds the translucent surface in every case.
+
+`gbufferSky(uv)` returns how much of Luanti's sky there is in the colour of a
+pixel: 1 where there is nothing in front of it, 0 behind something opaque, and
+in between through stained glass and water. With it a pack that paints its own
+sky puts it behind the glass too: `colorTex` minus `skyTex` times
+`gbufferSky(uv)` is what the glass itself adds. With `gbuffer_distance` it is 0
+wherever nothing is drawn, as what is left out would read as the sky.
 
 Opaque entities with a model read as under the open sky. Translucent entities,
 and those made of nodes, cubes or sprites, carry the light where they stand
@@ -409,6 +420,42 @@ The map is refreshed as the camera moves and periodically while stationary.
 Passes and the fragment stage of Luanti's shaders (see "Luanti shader
 changes") read it with `overheadHeight()` and `overheadExposure()`.
 
+### What things are made of
+
+Prisma works out what each node is made of from the name, groups and sounds
+its game gives it. Three functions return it, as one of the constants below:
+
+- `gbufferSurface(uv)`, in passes with `gbuffer = true`;
+- `worldSurface(cell)`, with `[world]`: what the node is made of;
+- `nodeSurface()`, in the fragment stage of Luanti's node shader (see "Luanti
+  shader changes"): the pixel being drawn.
+
+| Constant | Made of it |
+|---|---|
+| `PRISMA_SURFACE_UNKNOWN` | Nothing is known: entities, some nodes, or everything (see below) |
+| `PRISMA_SURFACE_STONE` | Rock, bricks, concrete, ceramics |
+| `PRISMA_SURFACE_WOOD` | Wood |
+| `PRISMA_SURFACE_METAL` | Metal |
+| `PRISMA_SURFACE_GLASS` | Glass |
+| `PRISMA_SURFACE_EARTH` | Dirt, clay, mud |
+| `PRISMA_SURFACE_GRASS` | Ground covered in grass |
+| `PRISMA_SURFACE_SAND` | Sand, gravel |
+| `PRISMA_SURFACE_SNOW` | Snow |
+| `PRISMA_SURFACE_ICE` | Ice |
+| `PRISMA_SURFACE_CLOTH` | Wool, carpets |
+| `PRISMA_SURFACE_FOLIAGE` | Leaves and plants |
+| `PRISMA_SURFACE_WATER` | Water |
+| `PRISMA_SURFACE_LAVA` | Lava |
+| `PRISMA_SURFACE_GEM` | Diamond, obsidian, crystals |
+
+`PRISMA_SURFACES` is defined in every shader of a Prisma that has all this, so
+that a pack can also run on older ones.
+
+Games name things as they like, so some nodes come out wrong. In developer
+mode Prisma lists every node of the world, with what it took it for, in
+`logs/nodes.txt`. Always give `PRISMA_SURFACE_UNKNOWN` a look of its own: it is
+all there is where Prisma can't read Luanti's data, as on Linux.
+
 ### World grid
 
 Declare `[world]` to request the nodes around the camera as a 3D grid, one
@@ -423,11 +470,12 @@ to 256) are in nodes, in steps of 16; the default is 128 by 64.
 - `worldKindOf(texel)` and `worldDarkOf(texel)` read a texel of `worldTex` that
   a pass fetched itself (`texelFetch(worldTex, worldTexel(cell), 0)`): its
   kind, and whether the 16×16×16 nodes it is among get no light from the sky.
-  Start no sunlight where it is dark: down in a cave the grid has holes where
-  nobody has looked yet.
-- `worldEndsOf(texel)` tells whether a liquid has something else right below it.
-  Luanti only draws the outside of water, so the nodes under a surface read
-  `PRISMA_CELL_EMPTY`; with this, a pack can tell them from the air under a fall.
+  Start no sunlight where it is dark: the grid has holes where the server has
+  not sent the world yet.
+- `worldEndsOf(texel)` tells whether a liquid has something else right below it:
+  the air under a fall, for one. It matters where Prisma can't read Luanti's
+  data (see below), as the nodes under the surface of water are then
+  `PRISMA_CELL_EMPTY` too.
 - `worldLight(cell)` returns the colour of the light the node gives off
   (linear) and its `light_source`, from 0 to 14. Luanti has no colour for it:
   Prisma takes that of the brightest texels of all the node's faces together,
@@ -435,12 +483,27 @@ to 256) are in nodes, in steps of 16; the default is 128 by 64.
   texture more than its edge. With `paramtype2 = "color"` the palette's colour
   is counted too, and dark ones pass for weaker lamps.
 
+- `worldTexture(cell, normal, point, level)` returns the texture of the node
+  where the absolute position `point` is on its side that looks towards
+  `normal`: the colour (linear), dyed and turned as Luanti draws it, and
+  `a` = 0 where it is cut out. `level` goes from 0 (16 by 16 texels) to 4 (its
+  mean): raise it with the distance, or what is far flickers. Where the texture
+  isn't known it is the colour of `worldColor`.
+
 Cells are absolute node coordinates: `worldCellAt(playerPos)` converts a
-player-space position. Prisma reads the grid from the meshes Luanti draws, so
-parts of the world the player has not looked at yet are empty, and so are
-nodes with no visible face. Which nodes give light is worked out from the
-light in their vertices, assuming Luanti's default `lighting_*` settings; with
-smooth lighting, levels below 5 are often missed.
+player-space position.
+
+On Windows, with the official Luanti build, Prisma reads the grid from the map
+the server has sent: kinds and `light_source` are exact. Servers send what is
+behind the player, more than a few nodes away, only once the player has looked
+that way. Nodes with no side in the open have neither colour nor surface, so
+that a pack can't show what is hidden in the rock.
+
+Anywhere else Prisma works the grid out from the meshes Luanti draws. Parts of
+the world not drawn yet are empty, and so are nodes with no visible face. Which
+nodes give light comes from the light in their vertices, assuming Luanti's
+default `lighting_*` settings; with smooth lighting, levels below 5 are often
+missed. To see a pack that way, set `read_nodes = 0` under `[debug]`.
 
 #### Light and other values for every node
 

@@ -8,6 +8,8 @@ uniform float uAlphaRef;
 uniform bool uHasNormal;
 uniform bool uHasColor;
 uniform int uMaterial;  // geometry::Material (4 = liquid)
+uniform sampler2D uSurfaces; // nodes::surface_texture()
+uniform int uSurfaceBase;    // of uTexture; -1: unknown
 out vec4 fragData;     // gbufferTex
 out vec4 fragLight;    // gbufferLightTex
 out vec4 fragMaterial; // gbufferMaterialTex
@@ -37,5 +39,16 @@ void main()
 	float sky = vLight.a > 0.002 ? level : 0.0;
 	float block = level * (1.0 - vLight.a);
 	fragLight = uHasColor ? vec4(sky, block, uMaterial == 4 ? 1.0 : 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
-	fragMaterial = vec4(float(uMaterial) / 255.0, 0.0, 0.0, 1.0);
+	int surface = 0;
+	if (uSurfaceBase >= 0) {
+#ifdef ARRAY
+		int at = uSurfaceBase + int(vLayer);
+#else
+		int at = uSurfaceBase;
+#endif
+		surface = int(texelFetch(uSurfaces, ivec2(at & 255, at >> 8), 0).r * 255.0 + 0.5);
+	}
+	// How much of the sky it lets through; only drawn whole (uAlphaRef < 0) when translucent
+	float through = uAlphaRef < 0.0 ? 1.0 - a : 0.0;
+	fragMaterial = vec4(float(uMaterial + 8 * surface) / 255.0, through, 0.0, 1.0);
 }

@@ -25,7 +25,7 @@ const char *const VERTEX = embedded::pass_vert;
 // The declarations, without #version and the #defines that only Prisma sets
 static std::string declarations(const std::vector<pack::Buffer> &buffers)
 {
-	std::string out = api::GLSL + options::glsl() + k_pass_header + api::SHADOW_GLSL + api::WORLD_GLSL;
+	std::string out = api::GLSL + options::glsl() + k_pass_header + api::SURFACES_GLSL + api::SHADOW_GLSL + api::WORLD_GLSL;
 	if (!buffers.empty()) {
 		out += "\n// ---- Buffers of the pack (pack.toml [buffers.*]) ----\n";
 		for (const pack::Buffer &b : buffers)

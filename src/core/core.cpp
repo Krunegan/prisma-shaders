@@ -18,6 +18,7 @@
 #include "core/ui/overlay.hpp"
 #include "core/render/pipeline.hpp"
 #include "core/render/voxels.hpp"
+#include "core/nodes/nodes.hpp"
 #include "core/platform/platform.hpp"
 #include "core/tracking/tracker.hpp"
 #include "common/util.hpp"
@@ -62,6 +63,8 @@ void start()
 	bool ok = hooks::install();
 	if (ok) {
 		log::info("OpenGL hooks installed");
+		if (ini::get_int(ini, "debug", "read_nodes", 1) != 0)
+			nodes::install(out_dir);
 		// The menu and keys are optional: Prisma works without them
 		input::install(ini);
 	} else {

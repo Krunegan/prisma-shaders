@@ -36,7 +36,8 @@ const fs::path &library_dir()
 bool is_builtin_sampler(const std::string &name)
 {
 	static const char *names[] = {"colorTex", "depthTex", "skyTex", "shadowTex", "shadowTexPrev", "gbufferTex",
-		"gbufferLightTex", "gbufferMaterialTex", "overheadTex", "worldTex", "worldLightTex"};
+		"gbufferLightTex", "gbufferMaterialTex", "overheadTex", "worldTex", "worldLightTex", "worldSurfaceTex",
+		"worldSkinTex", "worldSkinsTex", "worldTilesTex", "nodeSurfaceTex"};
 	for (const char *n : names)
 		if (name == n)
 			return true;

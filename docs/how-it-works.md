@@ -38,6 +38,11 @@ from the launch to each frame. How to use Prisma is in
 4. The core starts before the game creates its window. It opens
    `logs/prisma.log`, reads `prisma.ini`, loads the pack, and puts its own
    functions in place of the OpenGL and SDL2 functions the game calls.
+5. On Windows it also finds five functions of Luanti itself by their names,
+   which the official build keeps: those that receive the definitions of the
+   nodes, load their textures and make the meshes of the map. The core reads
+   what goes through them and changes none of it. If one is missing, it leaves
+   them all alone and works the world out from what Luanti draws.
 
 ## Each frame
 
@@ -132,6 +137,7 @@ Everything Prisma writes is next to its programs:
 | `src/core/platform/` | How the core gets into the game on Windows and Linux |
 | `src/core/hooks/` | The game's intercepted OpenGL and SDL2 calls |
 | `src/core/tracking/` | What the core knows of the game's state: uniforms, shaders, programs |
+| `src/core/nodes/` | What Luanti knows of its nodes: shape, light, material, textures, and the map received |
 | `src/core/pack/` | Loading packs, their options, and the `prisma` uniform |
 | `src/core/render/` | The passes, Luanti's shader changes, the shadow map, G-buffer and overhead map |
 | `src/core/ui/` | The in-game menu |

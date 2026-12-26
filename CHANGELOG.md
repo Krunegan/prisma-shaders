@@ -10,6 +10,8 @@ version, `api` in `pack.toml`.
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-26
+
 ### Added
 
 - What things are made of (stone, wood, metal, glass...), from the names,

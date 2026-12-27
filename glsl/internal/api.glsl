@@ -58,6 +58,18 @@ struct PrismaState {
 	vec3 worldSize;               // nodes
 	float worldAge;               // times that passes with `#prisma catchup` have run since the grid began
 
+	// The shadows of entities from the lamps (pack.toml [lamp_shadows]); passes
+	// read them with lampShadow(), see docs/shaderpacks.md
+	int lampShadowCount;
+	vec3 lampShadowPosition[16];  // the lamp's, in player space
+	mat4 lampShadowMatrix[16];    // player space -> lampShadowTex (xy / w; z = 0 where the entity begins)
+	vec4 lampShadowRange[16];
+
+	// The world mirrored in the water nearest to the camera (pack.toml
+	// [water_mirror]); passes read it with waterMirrorAt() and the rest
+	bool waterMirrorAvailable;
+	float waterMirrorHeight;      // of that water's surface, absolute
+
 	vec2 viewSize;               // pixels
 	vec2 texelSize;               // 1 / viewSize
 	float frameTime;              // seconds since the previous frame

@@ -1623,6 +1623,7 @@ struct Slot {
 	uint64_t brick = ~0ull;
 	unsigned version = 0;
 	uint64_t content = 0; // hash of what was sent
+	std::vector<Lamp> lamps;
 };
 static std::vector<Slot> g_slots;
 static std::vector<uint8_t> g_kinds; // the kinds of the cells, laid out like the textures
@@ -1975,6 +1976,12 @@ static void send(uint64_t key, int bx, int by, int bz, Slot &slot)
 	slot.content = content;
 	if (same)
 		return;
+	slot.lamps.clear();
+	for (int i = 0; i < BRICK_CELLS && slot.lamps.size() < 256; i++) {
+		const Node &n = g_nodes[(size_t)i];
+		if (n.level && n.kind != KIND_EMPTY && n.kind != KIND_LIQUID)
+			slot.lamps.push_back({bx * BRICK + i % BRICK, by * BRICK + i / BRICK % BRICK, bz * BRICK + i / (BRICK * BRICK), n.level});
+	}
 	const int x = wrap(bx, g_w / BRICK) * BRICK, y = wrap(by, g_h / BRICK) * BRICK, z = wrap(bz, g_w / BRICK) * BRICK;
 	for (int i = 0; i < BRICK_CELLS; i++)
 		g_kinds[(size_t)(((z + i / (BRICK * BRICK)) * g_h + y + i / BRICK % BRICK) * g_w + x + i % BRICK)] =
@@ -1988,6 +1995,41 @@ static void send(uint64_t key, int bx, int by, int bz, Slot &slot)
 	gl::BindTexture(GL_TEXTURE_3D_, g_skin_tex);
 	gl::TexSubImage3D(GL_TEXTURE_3D_, 0, x, y, z, BRICK, BRICK, BRICK, GL_RG, GL_UNSIGNED_BYTE, skin.data());
 	g_stats.bricks++;
+}
+
+void lamps_near(const Vec3 &place, float reach, std::vector<Lamp> &out)
+{
+	out.clear();
+	if (!g_last_available || g_slots.empty())
+		return;
+	const int nx = g_w / BRICK, ny = g_h / BRICK;
+	auto brick = [](float v) { return floor_div((int)std::floor(v + 0.5f), BRICK); };
+	for (int z = brick(place.z - reach); z <= brick(place.z + reach); z++)
+		for (int y = brick(place.y - reach); y <= brick(place.y + reach); y++)
+			for (int x = brick(place.x - reach); x <= brick(place.x + reach); x++) {
+				const Slot &slot = g_slots[(size_t)((wrap(z, nx) * ny + wrap(y, ny)) * nx + wrap(x, nx))];
+				if (slot.brick != brick_key(x, y, z))
+					continue;
+				for (const Lamp &l : slot.lamps)
+					if ((Vec3{(float)l.x, (float)l.y, (float)l.z} - place).length() < reach)
+						out.push_back(l);
+			}
+}
+
+bool open_way(const Vec3 &lamp, const Vec3 &place)
+{
+	const Vec3 way = place - lamp;
+	const int steps = (int)std::ceil(way.length() * 4);
+	auto node = [](float v) { return (int)std::floor(v + 0.5f); };
+	const int own[3] = {node(lamp.x), node(lamp.y), node(lamp.z)};
+	for (int i = 1; i < steps; i++) {
+		const Vec3 at = lamp + way * ((float)i / (float)steps);
+		const int x = node(at.x), y = node(at.y), z = node(at.z);
+		if ((x != own[0] || y != own[1] || z != own[2]) &&
+				g_kinds[(size_t)((wrap(z, g_w) * g_h + wrap(y, g_h)) * g_w + wrap(x, g_w))] == KIND_SOLID)
+			return false;
+	}
+	return true;
 }
 
 // Every node of the grid that isn't empty: x y z kind level r g b, and the

@@ -76,6 +76,7 @@ struct KeyHash {
 static std::unordered_map<Key, Draw, KeyHash> g_blocks; // persistent
 static std::vector<Draw> g_objects;                     // this frame only
 static unsigned long long g_frame = 1;
+static unsigned g_order = 0;
 
 static GLuint g_scene_fbo = 0;
 static bool g_scene_known = false; // g_scene_fbo comes from a frame with world
@@ -551,6 +552,7 @@ void on_draw(GLenum mode, GLsizei count, GLenum index_type, const void *indices,
 	d.array_texture = info.array_texture;
 	d.transparent = is_transparent(info.material_type);
 	d.liquid = block && is_liquid(info.material_type);
+	d.overlay = block && tracker::offset_fill();
 	d.material = block ? node_material(info.material_type) : MATERIAL_ENTITY;
 	d.vbo = pos.buffer;
 	d.ibo = ibo;
@@ -595,6 +597,7 @@ void on_draw(GLenum mode, GLsizei count, GLenum index_type, const void *indices,
 	if (pos.stride == 40 && pos.offset == 0)
 		d.has_bounds = tracker::buffer_bounds(d.vbo, d.bounds_min, d.bounds_max);
 	d.frame = g_frame;
+	d.order = g_order++;
 
 	// A skinned program also draws static meshes (no weights): those are
 	// recorded like any other.
@@ -672,6 +675,7 @@ void on_frame_end()
 	g_world_started = false;
 	g_stopped = false;
 	g_frame++;
+	g_order = 0;
 }
 
 void set_record_draws(bool record)

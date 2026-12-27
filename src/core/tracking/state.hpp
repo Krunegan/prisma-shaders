@@ -69,6 +69,17 @@ struct GameState {
 	int world_runs = 1;            // how many times they run this frame
 	int world_turn = 0;            // and how many they had run before it
 
+	// The shadows of entities from the lamps (lighting.cpp)
+	static constexpr int LAMP_SHADOWS = 16;
+	int lamp_shadows = 0;
+	Vec3 lamp_shadow_position[LAMP_SHADOWS];  // player space
+	Mat4 lamp_shadow_matrix[LAMP_SHADOWS];    // player space -> its map
+	float lamp_shadow_range[LAMP_SHADOWS][4] = {}; // nearest, farthest, width of a node 1 away, weight
+
+	// The world mirrored in the water (lighting.cpp)
+	bool water_mirror_available = false;
+	float water_mirror_height = 0; // absolute
+
 	int width = 0, height = 0;
 	float time = 0, frame_time = 0; // seconds
 	int frame = 0;

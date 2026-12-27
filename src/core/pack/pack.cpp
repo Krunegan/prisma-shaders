@@ -36,8 +36,10 @@ const fs::path &library_dir()
 bool is_builtin_sampler(const std::string &name)
 {
 	static const char *names[] = {"colorTex", "depthTex", "skyTex", "shadowTex", "shadowTexPrev", "gbufferTex",
-		"gbufferLightTex", "gbufferMaterialTex", "overheadTex", "worldTex", "worldLightTex", "worldSurfaceTex",
-		"worldSkinTex", "worldSkinsTex", "worldTilesTex", "nodeSurfaceTex"};
+		"gbufferLightTex", "gbufferMaterialTex", "gbufferAlbedoTex", "gbufferDepthTex", "gbufferGlassTex",
+		"gbufferGlassLightTex", "gbufferReliefTex", "overheadTex", "worldTex", "worldLightTex", "worldSurfaceTex",
+		"worldSkinTex", "worldSkinsTex", "worldTilesTex", "nodeSurfaceTex", "lampShadowTex", "waterMirrorTex",
+		"waterMirrorLightTex", "waterMirrorAlbedoTex", "waterMirrorDepthTex"};
 	for (const char *n : names)
 		if (name == n)
 			return true;
@@ -435,10 +437,30 @@ static void read_manifest(const fs::path &root, Pack &pack)
 		pack.world = !enabled || (enabled->type == toml::Value::Bool && enabled->boolean);
 		setting("world.width", pack.world_width);
 		setting("world.height", pack.world_height);
+		setting("world.width_override", pack.world_width_override);
+		setting("world.height_override", pack.world_height_override);
+	}
+	if (std::any_of(doc.order.begin(), doc.order.end(), [](const std::string &key) { return key.starts_with("lamp_shadows."); })) {
+		const toml::Value *enabled = doc.get("lamp_shadows.enabled");
+		pack.lamp_shadows = !enabled || (enabled->type == toml::Value::Bool && enabled->boolean);
+		setting("lamp_shadows.count", pack.lamp_shadow_count);
+		setting("lamp_shadows.resolution", pack.lamp_shadow_resolution);
+		if (pack.lamp_shadows && !pack.world)
+			pack.errors.push_back("pack.toml: [lamp_shadows] needs the table [world]");
+	}
+	if (std::any_of(doc.order.begin(), doc.order.end(), [](const std::string &key) { return key.starts_with("water_mirror."); })) {
+		const toml::Value *enabled = doc.get("water_mirror.enabled");
+		pack.water_mirror = !enabled || (enabled->type == toml::Value::Bool && enabled->boolean);
+		setting("water_mirror.scale", pack.water_mirror_scale);
+		setting("water_mirror.distance", pack.water_mirror_distance);
+		setting("water_mirror.plants_distance", pack.water_mirror_plants);
 	}
 	if (const toml::Value *v = doc.get("gbuffer"); v && v->type == toml::Value::Bool)
 		pack.gbuffer = v->boolean;
 	setting("gbuffer_distance", pack.gbuffer_distance);
+	if (const toml::Value *v = doc.get("gbuffer_layers"); v && v->type == toml::Value::Bool)
+		pack.gbuffer_layers = v->boolean;
+	setting("gbuffer_relief", pack.gbuffer_relief);
 	if (const toml::Value *v = doc.get("hide"); v && v->type == toml::Value::Array) {
 		for (const toml::Value &item : v->items) {
 			if (item.str == "clouds")
@@ -657,7 +679,10 @@ static void read_manifest(const fs::path &root, Pack &pack)
 	}
 
 	for (const Setting *s : {&pack.shadow_resolution, &pack.shadow_distance, &pack.overhead_resolution,
-			 &pack.overhead_distance, &pack.gbuffer_distance, &pack.world_width, &pack.world_height}) {
+			 &pack.overhead_distance, &pack.gbuffer_distance, &pack.gbuffer_relief, &pack.world_width, &pack.world_height,
+			 &pack.world_width_override, &pack.world_height_override,
+			 &pack.lamp_shadow_count, &pack.lamp_shadow_resolution,
+			 &pack.water_mirror_scale, &pack.water_mirror_distance, &pack.water_mirror_plants}) {
 		if (s->option.empty())
 			continue;
 		const OptionDef *found = nullptr;
@@ -666,7 +691,12 @@ static void read_manifest(const fs::path &root, Pack &pack)
 				found = &o;
 		const char *table = s == &pack.overhead_resolution || s == &pack.overhead_distance ? "[overhead]"
 			: s == &pack.gbuffer_distance ? "gbuffer_distance"
-			: s == &pack.world_width || s == &pack.world_height ? "[world]" : "[shadows]";
+			: s == &pack.gbuffer_relief ? "gbuffer_relief"
+			: s == &pack.world_width || s == &pack.world_height || s == &pack.world_width_override ||
+					s == &pack.world_height_override ? "[world]"
+			: s == &pack.lamp_shadow_count || s == &pack.lamp_shadow_resolution ? "[lamp_shadows]"
+			: s == &pack.water_mirror_scale || s == &pack.water_mirror_distance || s == &pack.water_mirror_plants ? "[water_mirror]"
+			: "[shadows]";
 		if (!found) {
 			pack.errors.push_back(std::string("pack.toml: ") + table + " uses option \"" + s->option + "\", which does not exist");
 			continue;

@@ -25,6 +25,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace prisma::voxels {
 
@@ -69,6 +70,15 @@ void restart();
 // Gives `state` the grid the last frame ended with: game shaders draw before
 // this frame's
 void previous_world(GameState &state);
+
+// The nodes of the grid that give off light, but for liquids, within `reach`
+// of a place (absolute, in nodes)
+struct Lamp {
+	int x, y, z, level;
+};
+void lamps_near(const Vec3 &place, float reach, std::vector<Lamp> &out);
+// Whether no solid node is between a lamp and a place
+bool open_way(const Vec3 &lamp, const Vec3 &place);
 
 // The file to write a buffer with world = true to, the frame dump() writes
 // the cells; empty the rest of the time

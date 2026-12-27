@@ -191,10 +191,14 @@ static int check_internal()
 {
 	int failures = 0;
 	struct {
-		const char *name, *vs, *fs;
+		const char *name, *vs, *fs, *defines = "";
 	} programs[] = {
 		{"shadows", lighting::glsl::CASTER_VS, lighting::glsl::CASTER_FS},
+		{"shadows from lamps", lighting::glsl::CASTER_VS, lighting::glsl::CASTER_FS, lighting::glsl::LAMP},
 		{"G-buffer", lighting::glsl::GBUFFER_VS, lighting::glsl::GBUFFER_FS},
+		{"G-buffer with layers", lighting::glsl::GBUFFER_VS, lighting::glsl::GBUFFER_FS, lighting::glsl::LAYERS},
+		{"mirror of the water", lighting::glsl::GBUFFER_VS, lighting::glsl::GBUFFER_FS, lighting::glsl::MIRROR},
+		{"glass", lighting::glsl::GBUFFER_VS, lighting::glsl::GBUFFER_FS, lighting::glsl::GLASS},
 	};
 	std::string viewer = build(passglsl::VERTEX, debugview::VIEWER_FS);
 	if (!viewer.empty()) {
@@ -203,7 +207,7 @@ static int check_internal()
 	}
 	for (auto &p : programs)
 		for (int v = 0; v < 4; v++) {
-			std::string header = std::string("#version 150\n") + (v & 1 ? "#define ARRAY 1\n" : "") +
+			std::string header = std::string("#version 150\n") + p.defines + (v & 1 ? "#define ARRAY 1\n" : "") +
 				(v & 2 ? "#define SKINNED 1\n" : "");
 			std::string error = build(header + p.vs, header + p.fs);
 			if (!error.empty()) {

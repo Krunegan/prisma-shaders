@@ -22,7 +22,7 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 
 # Prisma's own GLSL (glsl/internal/, MIT) becomes glsl_embedded.hpp, a header
 # of string constants generated at build time (cmake/embed_files.cmake).
-set(PRISMA_INTERNAL_GLSL api.glsl pass_header.glsl shadows.glsl surfaces.glsl world.glsl pass.vert compute.glsl compute_world.glsl editor_stub.glsl
+set(PRISMA_INTERNAL_GLSL api.glsl pass_header.glsl shadows.glsl lamps.glsl mirror.glsl surfaces.glsl world.glsl pass.vert compute.glsl compute_world.glsl editor_stub.glsl
 	lighting/caster.vert lighting/caster.frag lighting/gbuffer.vert lighting/gbuffer.frag)
 set(PRISMA_GLSL_HEADER ${CMAKE_BINARY_DIR}/generated/glsl_embedded.hpp)
 list(TRANSFORM PRISMA_INTERNAL_GLSL PREPEND ${CMAKE_SOURCE_DIR}/glsl/internal/ OUTPUT_VARIABLE PRISMA_INTERNAL_GLSL_PATHS)
@@ -104,6 +104,7 @@ set(PRISMA_CORE_SOURCES
 	src/core/hooks/sdl.cpp
 	src/core/nodes/nodes.cpp
 	src/core/nodes/skins.cpp
+	src/core/nodes/relief.cpp
 	src/core/nodes/surfaces.cpp
 	src/core/pack/api.cpp
 	src/core/pack/options.cpp
@@ -117,6 +118,7 @@ set(PRISMA_CORE_SOURCES
 	src/core/render/screen.cpp
 	src/core/render/shader_compose.cpp
 	src/core/render/voxels.cpp
+	src/core/render/lamps.cpp
 	src/core/tracking/compat.cpp
 	src/core/tracking/shader_catalog.cpp
 	src/core/tracking/tracker.cpp

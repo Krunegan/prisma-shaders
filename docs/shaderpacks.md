@@ -140,8 +140,8 @@ value is an error.
 requires = ["shadows"]
 ```
 
-`[shadows]`, `[overhead]`, `[world]`, and `[buffers.<name>]` declare Prisma
-resources.
+`[shadows]`, `[overhead]`, `[world]`, `[lamp_shadows]`, `[water_mirror]`, and
+`[buffers.<name>]` declare Prisma resources.
 The numeric settings `resolution` and `distance`, and `gbuffer_distance`
 (see "G-buffer"), may also reference an option by name, for example
 `distance = "shadow_distance"`. A choice option gives the number of its
@@ -214,8 +214,9 @@ The standard inputs are:
 
 Additional samplers are available when the corresponding feature is enabled:
 `shadowTex` and `shadowTexPrev` for shadows, `gbufferTex`,
-`gbufferLightTex`, and `gbufferMaterialTex` for the G-buffer, and
-`overheadTex` for the overhead map.
+`gbufferLightTex`, and `gbufferMaterialTex` for the G-buffer (and those of
+its layers, see "G-buffer layers"), `overheadTex` for the overhead map, and
+`lampShadowTex` for the shadows from lamps.
 
 Helper functions include:
 
@@ -237,6 +238,14 @@ bool gbufferCovered(vec2 uv);
 int gbufferMaterial(vec2 uv);
 int gbufferSurface(vec2 uv);
 float gbufferSky(vec2 uv);
+vec3 gbufferAlbedo(vec2 uv);          // these eight: "G-buffer layers"
+float gbufferTintKnown(vec2 uv);
+vec4 gbufferGlass(vec2 uv);
+vec2 gbufferGlassLight(vec2 uv);
+int gbufferGlassMaterial(vec2 uv);
+int gbufferGlassSurface(vec2 uv);
+vec3 gbufferReliefNormal(vec2 uv);
+float gbufferReliefOpen(vec2 uv);
 float overheadHeight(vec3 playerPos);
 float overheadExposure(vec3 playerPos, float margin);
 ivec3 worldCellAt(vec3 playerPos);
@@ -245,6 +254,7 @@ vec3 worldColor(ivec3 cell, out int kind);
 vec4 worldLight(ivec3 cell);
 int worldSurface(ivec3 cell);
 vec4 worldTexture(ivec3 cell, vec3 normal, vec3 point, float level);
+float lampShadow(int i, vec3 playerPos, float size);
 ```
 
 Check `prisma.shadowAvailable` and `prisma.overheadAvailable` before sampling
@@ -295,6 +305,8 @@ The `prisma` uniform exposes the following fields:
 | `worldOrigin`, `worldSize` | `vec3` | Lowest node of the world grid (absolute) and its size in nodes |
 | `worldAge` | `float` | Runs of the passes with `#prisma catchup` since the world grid began |
 | `prevWorldOrigin` | `vec3` | `worldOrigin` the last time the passes ran |
+| `lampShadowCount` | `int` | How many shadows from lamps there are this frame |
+| `lampShadowPosition` | `vec3[16]` | Player-space position of the lamp of each |
 | `viewSize`, `texelSize` | `vec2` | Scene dimensions in pixels and their inverse |
 | `frameTime`, `frameTimeCounter`, `animationTimer` | `float` | Frame duration and elapsed timers in seconds |
 | `frameCounter` | `int` | Frame number |
@@ -399,7 +411,9 @@ plus their `glow`.
 Prisma draws the G-buffer by drawing again the map blocks Luanti drew, so it
 costs about as much as the map itself. `gbuffer_distance = N` (nodes, or the
 name of an option) leaves out the map blocks farther than that; 0, the
-default, keeps all of them. Liquid surfaces and entities are always drawn.
+default, keeps all of them. Liquid surfaces and entities are always drawn,
+also the liquids behind a map block that was left out: there, the depths in
+`gbufferDepthTex` and `depthTex` differ.
 Past the distance the G-buffer reads as on the sky: `gbufferNormal` is zero,
 `gbufferSunlight` 1, the light banks and the material 0, and
 `gbufferCovered(uv)` is false; a pack can work
@@ -410,6 +424,56 @@ difference.
 gbuffer = true
 gbuffer_distance = 64
 ```
+
+### G-buffer layers
+
+`colorTex` has everything mixed: the colour of things, Luanti's light on them,
+its fog, and the glass or water in front. `gbuffer_layers = true` gives those
+parts one by one, for a pack that lights them itself.
+
+```toml
+gbuffer = true
+gbuffer_layers = true
+gbuffer_relief = 1      # or the name of an option; 0 = no
+```
+
+With it, all of the G-buffer tells of what is solid, behind glass and liquids
+however opaque they are, and these come apart:
+
+| Texture | Channels |
+|---|---|
+| `gbufferAlbedoTex` | `rgb`: the colour of the surface (sRGB); `a`: `gbufferTintKnown()` |
+| `gbufferDepthTex` | The depth of that surface, encoded as in `depthTex`; 1 = sky |
+| `gbufferGlassTex` | Glass and liquids in front of it: colour times opacity, and opacity |
+| `gbufferGlassLightTex` | The nearest of these: `r`: skylight; `g`: block light; `b`: as `gbufferMaterialTex`; `a`: 1 where there is one |
+| `gbufferReliefTex` | `rgb`: encoded world normal with relief; `a`: how open the point is |
+
+- `gbufferAlbedo(uv)` is the texture and the colour the node is dyed with.
+  Multiplied by Luanti's light it is what Luanti drew. What it draws on top of
+  things is not there: cracks, the box of the selected node, particles. A pack
+  that starts from this colour can tell them by the difference with
+  `colorTex`.
+- Luanti keeps the dye of a node (grass by the biome, say) multiplied by its
+  light, so in the dark it is lost: there `gbufferTintKnown(uv)` goes down to
+  0 and the colour is that of the texture alone.
+- `gbufferGlass(uv).a` is 0 where there is nothing translucent in front.
+  Otherwise `depthTex` has the depth of the nearest glass or water, and
+  `gbufferDepthTex` that of what is behind: the distance between the two is
+  how much water there is.
+- `gbufferLiquid(uv)` still says whether the nearest thing is a liquid, and
+  `gbufferSky(uv)` how much sky shows.
+
+`gbuffer_relief` adds normals with relief, worked out once from each texture:
+the lines that cross it and meet (mortar, the gaps between boards, the cracks
+around cobbles) sink, whether they are darker or lighter than the rest, which
+hardly waves. `gbufferReliefNormal(uv)` is that normal, and
+`gbufferReliefOpen(uv)` is 1 on the surface and less in its hollows. Without
+`gbuffer_relief` they are the plain normal and 1. Entities have none. Textures of
+more than 64 pixels only have it with Luanti's `mip_map` setting on. How deep
+it looks is up to the pack: rock wants more of it than sand.
+
+`PRISMA_LAYERS` is defined in the passes of a Prisma that has all this. Older
+ones ignore the two settings.
 
 ### Overhead map
 
@@ -462,6 +526,9 @@ Declare `[world]` to request the nodes around the camera as a 3D grid, one
 cell per node, that passes can follow light through: also behind walls and
 behind the camera. `width` (both horizontal sides, up to 256) and `height` (up
 to 256) are in nodes, in steps of 16; the default is 128 by 64.
+`width_override` and `height_override`, when they are more than 0, are used
+instead: with them a second option can have the last word over the profile.
+Older versions of Prisma ignore them.
 
 - `worldColor(cell, kind)` returns the node's average colour (linear) and its
   kind: `PRISMA_CELL_EMPTY`, `_SOLID` (a whole opaque cube), `_SLAB` (part of a
@@ -557,6 +624,85 @@ Luanti's light instead.
 `#prisma group 8 4 4` tells how many pixels or nodes each work group takes care
 of, where it isn't one for each invocation: with a local size of 4×4×4 and one
 of every two nodes in turn, the pass above costs half.
+
+### Shadows from lamps
+
+The world grid has nodes only: the light that a pack spreads through it goes
+through players and creatures. With `[lamp_shadows]` Prisma draws the shadow
+of each one near the camera as the lamps around it see it, for the pack to
+take away the light of that lamp there. It needs `[world]`.
+
+```toml
+[lamp_shadows]
+count = 8          # at once, up to 16; or the name of an option. 0 = none
+resolution = 128   # texels per side of each
+```
+
+A shadow is one lamp and one entity. Prisma takes the `count` that show the
+most: strong lamps near the entity with no solid node between them, and
+entities near the camera. The others fade out before leaving their place.
+Liquids that give off light, such as lava, cast none.
+
+```glsl
+for (int i = 0; i < prisma.lampShadowCount; i++) {
+	float hidden = lampShadow(i, playerPos, 0.2);
+	vec4 lamp = worldLight(worldCellAt(prisma.lampShadowPosition[i]));
+	// take `hidden` of what this lamp gives to playerPos away from its light
+}
+```
+
+`lampShadow(i, playerPos, size)` is how much of lamp `i` an entity hides from a
+position, from 0 to 1. `size` is the radius of the lamp in nodes, up to 0.5:
+the bigger, the softer the shadow away from the entity. It says nothing of the
+walls in between, nor of whether the surface looks towards the lamp. Entities
+that Luanti doesn't draw, because they are out of view, cast no shadow.
+
+`PRISMA_LAMP_SHADOWS` is defined in the passes of a Prisma that has this, as
+the most there can be. Older ones ignore the table.
+
+### The mirror of the water
+
+A reflection looked for on the screen has nothing past its edges: the woods
+across a river vanish from the water when the camera looks down. With
+`[water_mirror]` Prisma draws the world above the water again, upside down
+under its surface, so every point of the water has its reflection, also of
+what the screen doesn't show.
+
+```toml
+[water_mirror]
+scale = 0.5            # of the size of the scene. 0 = no mirror
+distance = 160         # nodes; map blocks farther than this are left out. 0 = none
+plants_distance = 40   # the same for grass, flowers... 0 = none
+```
+
+The three also take the name of an option. The mirror holds surfaces and
+light, not a finished picture; the pack lights them as it does the rest:
+
+```glsl
+#ifdef PRISMA_WATER_MIRROR
+if (prisma.waterMirrorAvailable && abs(worldY - prisma.waterMirrorHeight) < 0.3) {
+	vec2 uv = waterMirrorAt(playerPos, reflectedDir, 40.0);
+	if (!waterMirrorSky(uv)) {
+		vec3 there = waterMirrorPosition(uv);   // player space: where it really is
+		vec3 normal = waterMirrorNormal(uv);    // vec3(0) for plants
+		vec3 colour = texture(waterMirrorAlbedoTex, uv).rgb;
+		vec2 light = texture(waterMirrorLightTex, uv).rg; // sky, lamps
+	}
+}
+#endif
+```
+
+`waterMirrorAt(playerPos, dir, distance)` is where to look for what a ray that
+leaves the water along `dir` meets `distance` nodes away. Over flat water it
+is `texcoord` at any distance; with waves, the farther, the more it moves.
+`waterMirrorMaterial(uv)` gives the `PRISMA_MAT_*`.
+
+A mirror is one plane. Prisma takes the height of the water in view that shows
+the most, `prisma.waterMirrorHeight` (absolute): ponds at other heights need
+another reflection, such as one looked for on the screen. There is none
+with the camera under it. Glass and liquids aren't in it, nor map blocks that
+Luanti hasn't drawn since they were loaded. It costs nothing without water in
+view; otherwise, about as much as drawing the map blocks it shows.
 
 ### Hiding Luanti effects
 

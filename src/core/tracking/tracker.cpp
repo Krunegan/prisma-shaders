@@ -54,6 +54,7 @@ static GLuint g_bound_2d[64] = {};
 static GLuint g_bound_array[64] = {};
 static GLuint g_array_buffer = 0;
 static Culling g_culling;
+static bool g_offset_fill = false;
 static unsigned long long g_generations = 0;
 static long long g_world_frames = -1; // frames since the world first appeared
 constexpr GLenum GL_TEXTURE_2D_ARRAY_ = 0x8C1A;
@@ -453,34 +454,33 @@ void on_buffer_data(GLenum target, GLsizeiptr size, const void *data, GLenum usa
 		return;
 	BufferInfo &b = g_buffers[buffer];
 	b.generation = ++g_generations;
+	const bool whole = !partial || (data && size == b.size);
 	if (!partial) {
 		b.size = size;
 		b.usage = usage;
-		// Bounds for culling Prisma's replays, assuming Luanti's vertex layout;
-		// whoever uses them checks that the draw really has that layout.
-		b.has_bounds = false;
-		constexpr GLsizeiptr k_stride = 40;
-		if (target == 0x8892 && data && size >= k_stride && size % k_stride == 0) {
-			const unsigned char *p = static_cast<const unsigned char *>(data);
-			float mn[3] = {1e30f, 1e30f, 1e30f}, mx[3] = {-1e30f, -1e30f, -1e30f};
-			bool finite = true;
-			for (GLsizeiptr at = 0; at < size; at += k_stride) {
-				float v[3];
-				std::memcpy(v, p + at, sizeof v);
-				for (int k = 0; k < 3; k++) {
-					finite &= std::isfinite(v[k]);
-					mn[k] = std::min(mn[k], v[k]);
-					mx[k] = std::max(mx[k], v[k]);
-				}
-			}
-			if (finite) {
-				b.has_bounds = true;
-				std::memcpy(b.min, mn, sizeof mn);
-				std::memcpy(b.max, mx, sizeof mx);
+	}
+	// Bounds for culling Prisma's replays, assuming Luanti's vertex layout;
+	// whoever uses them checks that the draw really has that layout.
+	b.has_bounds = false;
+	constexpr GLsizeiptr k_stride = 40;
+	if (whole && target == 0x8892 && data && size >= k_stride && size % k_stride == 0) {
+		const unsigned char *p = static_cast<const unsigned char *>(data);
+		float mn[3] = {1e30f, 1e30f, 1e30f}, mx[3] = {-1e30f, -1e30f, -1e30f};
+		bool finite = true;
+		for (GLsizeiptr at = 0; at < size; at += k_stride) {
+			float v[3];
+			std::memcpy(v, p + at, sizeof v);
+			for (int k = 0; k < 3; k++) {
+				finite &= std::isfinite(v[k]);
+				mn[k] = std::min(mn[k], v[k]);
+				mx[k] = std::max(mx[k], v[k]);
 			}
 		}
-	} else {
-		b.has_bounds = false;
+		if (finite) {
+			b.has_bounds = true;
+			std::memcpy(b.min, mn, sizeof mn);
+			std::memcpy(b.max, mx, sizeof mx);
+		}
 	}
 	if (trace::active())
 		trace::buffer_upload(buffer);
@@ -522,6 +522,8 @@ void on_enable(GLenum cap, bool enabled)
 {
 	if (cap == 0x0B44) // GL_CULL_FACE
 		g_culling.enabled = enabled;
+	else if (cap == 0x8037) // GL_POLYGON_OFFSET_FILL
+		g_offset_fill = enabled;
 }
 
 void on_cull_face(GLenum mode)
@@ -537,6 +539,11 @@ void on_front_face(GLenum mode)
 Culling culling()
 {
 	return g_culling;
+}
+
+bool offset_fill()
+{
+	return g_offset_fill;
 }
 
 GLuint bound_texture(unsigned unit, GLenum target)

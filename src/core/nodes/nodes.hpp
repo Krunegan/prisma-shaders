@@ -38,6 +38,8 @@ struct Tile {
 	std::string name;
 	bool animated = false;
 	bool has_color = false;
+	bool aligned = false; // to the world: it does not turn with the node
+	uint8_t spans = 1;    // nodes that it covers each way
 	uint8_t color[3] = {255, 255, 255};
 };
 
@@ -93,6 +95,7 @@ struct Place {
 	bool array = false;
 };
 Place place_of(const Tile &tile);
+int spans_of(GLuint texture, int layer); // Tile::spans
 
 // Main thread only, from here on
 void collect();

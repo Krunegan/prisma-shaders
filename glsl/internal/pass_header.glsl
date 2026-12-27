@@ -64,6 +64,68 @@ float gbufferSunlight(vec2 uv)
 	return texture(gbufferTex, uv).a;
 }
 
+// ---- With gbuffer_layers = true, all the gbuffer...() functions tell of the
+// surface behind glass and liquids, these of it and of what is in front ----
+#define PRISMA_LAYERS 1
+uniform sampler2D gbufferAlbedoTex;     // rgb: colour (sRGB), a: gbufferTintKnown()
+uniform sampler2D gbufferDepthTex;      // its depth, as depthTex
+uniform sampler2D gbufferGlassTex;      // what is in front: colour * opacity, opacity
+uniform sampler2D gbufferGlassLightTex; // r: sky light, g: block light, b: material, a: 1 = something
+
+// The colour of the surface at `uv` as its texture has it: without light,
+// fog, or what Luanti draws over it (cracks, the box of the selected node)
+vec3 gbufferAlbedo(vec2 uv)
+{
+	return texture(gbufferAlbedoTex, uv).rgb;
+}
+
+// 0 where it is too dark to tell the colour a node is dyed with (grass by
+// the biome, say): gbufferAlbedo() is that of its texture alone. 1 = known
+float gbufferTintKnown(vec2 uv)
+{
+	return texture(gbufferAlbedoTex, uv).a;
+}
+
+// Glass and liquids in front of that surface. rgb: their colour, already
+// multiplied by a, how much they cover (0 = there is nothing in front)
+vec4 gbufferGlass(vec2 uv)
+{
+	return texture(gbufferGlassTex, uv);
+}
+
+// Light on the nearest of them: x of the sky, y of torches and lamps
+vec2 gbufferGlassLight(vec2 uv)
+{
+	return texture(gbufferGlassLightTex, uv).rg;
+}
+
+// PRISMA_MAT_* and PRISMA_SURFACE_* of the nearest of them
+int gbufferGlassMaterial(vec2 uv)
+{
+	return int(texture(gbufferGlassLightTex, uv).b * 255.0 + 0.5) & 7;
+}
+
+int gbufferGlassSurface(vec2 uv)
+{
+	return int(texture(gbufferGlassLightTex, uv).b * 255.0 + 0.5) >> 3;
+}
+
+// gbuffer_relief: the normal with the relief that the texture suggests
+// (gbufferNormal() is that of the face)
+uniform sampler2D gbufferReliefTex;
+vec3 gbufferReliefNormal(vec2 uv)
+{
+	vec3 n = texture(gbufferReliefTex, uv).rgb * 2.0 - 1.0;
+	return dot(n, n) > 0.04 ? normalize(n) : gbufferNormal(uv);
+}
+
+// How open that point is: 1 = level with the surface, less in its hollows
+float gbufferReliefOpen(vec2 uv)
+{
+	vec4 r = texture(gbufferReliefTex, uv);
+	return r == vec4(0.0) ? 1.0 : r.a;
+}
+
 // gbufferLightTex (gbuffer = true): r = sky light, g = light of torches and
 // glowing nodes, b = 1 on liquid surfaces, a = 1 where something was drawn.
 uniform sampler2D gbufferLightTex;
@@ -86,7 +148,7 @@ float gbufferBlockLight(vec2 uv)
 // Luanti writes the depth of liquids: depthTex holds that surface.
 bool gbufferLiquid(vec2 uv)
 {
-	return texture(gbufferLightTex, uv).b > 0.5;
+	return texture(gbufferLightTex, uv).b > 0.5 || gbufferGlassMaterial(uv) == 4;
 }
 
 // True if the G-buffer has the surface at `uv`: false on the sky and on map
@@ -124,6 +186,6 @@ int gbufferSurface(vec2 uv)
 // of it, 0 = something opaque, in between = glass or water
 float gbufferSky(vec2 uv)
 {
-	return texture(gbufferMaterialTex, uv).g;
+	return texture(gbufferMaterialTex, uv).g * (1.0 - texture(gbufferGlassTex, uv).a);
 }
 

@@ -117,6 +117,7 @@
 // without what they give (mipmaps of the buffers, GPU timings).
 #define PRISMA_GL_OPTIONAL_FUNCS(X) \
 	X(void, GenerateMipmap, (GLenum)) \
+	X(void, FramebufferTextureLayer, (GLenum, GLenum, GLuint, GLint, GLint)) \
 	X(void, GenQueries, (GLsizei, GLuint *)) \
 	X(void, DeleteQueries, (GLsizei, const GLuint *)) \
 	X(void, QueryCounter, (GLuint, GLenum)) \
@@ -222,6 +223,7 @@ constexpr GLenum GL_DEPTH_CLEAR_VALUE = 0x0B73;
 constexpr GLenum GL_COLOR_CLEAR_VALUE = 0x0C22;
 constexpr GLenum GL_LESS = 0x0201;
 constexpr GLenum GL_NONE = 0;
+constexpr GLenum GL_ONE = 1, GL_SRC_ALPHA = 0x0302, GL_ONE_MINUS_SRC_ALPHA = 0x0303, GL_LEQUAL = 0x0203;
 constexpr GLenum GL_DEPTH_COMPONENT = 0x1902;
 constexpr GLenum GL_DEPTH_COMPONENT24 = 0x81A6;
 constexpr GLenum GL_RGBA8 = 0x8058;

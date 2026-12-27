@@ -30,12 +30,32 @@
 
 namespace prisma::pipeline {
 
+// What gbuffer_layers gives, in units of their own
+constexpr int k_layer_textures = 5;
+struct LayerTexture {
+	const char *name;
+	lighting::GbufferTexture texture;
+	const char *title;
+};
+static constexpr LayerTexture k_layers[k_layer_textures] = {
+	{"gbufferAlbedoTex", lighting::GBUFFER_ALBEDO, "G-buffer: colour without light (gbufferAlbedoTex)"},
+	{"gbufferDepthTex", lighting::GBUFFER_DEPTH, "G-buffer: depth behind glass and water (gbufferDepthTex)"},
+	{"gbufferGlassTex", lighting::GBUFFER_GLASS, "G-buffer: glass and liquids (gbufferGlassTex)"},
+	{"gbufferGlassLightTex", lighting::GBUFFER_GLASS_LIGHT, "G-buffer: light on them (gbufferGlassLightTex)"},
+	{"gbufferReliefTex", lighting::GBUFFER_RELIEF, "G-buffer: normal with relief (gbufferReliefTex)"},
+};
+
+constexpr const char *k_mirror[lighting::MIRROR_TEXTURES] = {"waterMirrorTex", "waterMirrorLightTex",
+	"waterMirrorAlbedoTex", "waterMirrorDepthTex"};
+
 struct CompiledPass {
 	std::string name;
 	GLuint program = 0;
 	GLint color_tex = -1, depth_tex = -1, shadow_tex = -1, shadow_tex_prev = -1, gbuffer_tex = -1, target_size = -1;
 	GLint sky_tex = -1, gbuffer_light_tex = -1, overhead_tex = -1, gbuffer_material_tex = -1;
-	GLint world_tex = -1, world_light_tex = -1, world_surface_tex = -1;
+	GLint layer_tex[k_layer_textures] = {-1, -1, -1, -1, -1};
+	GLint mirror_tex[lighting::MIRROR_TEXTURES] = {-1, -1, -1, -1};
+	GLint world_tex = -1, world_light_tex = -1, world_surface_tex = -1, lamp_shadow_tex = -1;
 	GLint world_skin_tex = -1, world_skins_tex = -1, world_tiles_tex = -1;
 	int target = -1; // index into g_buffers; -1 = the scene
 	bool compute = false;
@@ -325,6 +345,11 @@ static void build_passes(bool depth_zero_to_one)
 		cp.gbuffer_light_tex = gl::GetUniformLocation(prog, "gbufferLightTex");
 		cp.overhead_tex = gl::GetUniformLocation(prog, "overheadTex");
 		cp.gbuffer_material_tex = gl::GetUniformLocation(prog, "gbufferMaterialTex");
+		for (int i = 0; i < k_layer_textures; i++)
+			cp.layer_tex[i] = gl::GetUniformLocation(prog, k_layers[i].name);
+		for (int i = 0; i < lighting::MIRROR_TEXTURES; i++)
+			cp.mirror_tex[i] = gl::GetUniformLocation(prog, k_mirror[i]);
+		cp.lamp_shadow_tex = gl::GetUniformLocation(prog, "lampShadowTex");
 		cp.world_tex = gl::GetUniformLocation(prog, "worldTex");
 		cp.world_light_tex = gl::GetUniformLocation(prog, "worldLightTex");
 		cp.world_surface_tex = gl::GetUniformLocation(prog, "worldSurfaceTex");
@@ -802,6 +827,20 @@ static void read_sound_buffer()
 	gl::BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 }
 
+// Transparent black, for what the pack did not ask for
+static GLuint nothing_texture()
+{
+	static GLuint texture = 0;
+	if (!texture) {
+		const unsigned char none[4] = {};
+		gl::GenTextures(1, &texture);
+		gl::BindTexture(GL_TEXTURE_2D, texture);
+		gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, none);
+		gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	}
+	return texture;
+}
+
 // Every texture a pass can read, for the texture viewer (debugview.hpp).
 // Unavailable ones are listed too, with texture 0.
 static std::vector<debugview::Source> debug_sources(const Scene &scene, const GameState &s)
@@ -816,11 +855,18 @@ static std::vector<debugview::Source> debug_sources(const Scene &scene, const Ga
 	add("Scene (colorTex)", scene.color.texture, debugview::KIND_COLOR, w, h);
 	add("Depth (depthTex)", scene.depth.texture, debugview::KIND_DEPTH, w, h);
 	add("Sky (skyTex)", sky ? g_sky_tex : 0, debugview::KIND_COLOR, w, h);
-	add("G-buffer: normal and sun (gbufferTex)", lighting::gbuffer_texture(), debugview::KIND_COLOR, s.width, s.height);
-	add("G-buffer: light (gbufferLightTex)", lighting::gbuffer_light_texture(), debugview::KIND_COLOR, s.width,
-		s.height);
-	add("G-buffer: material (gbufferMaterialTex)", lighting::gbuffer_material_texture(), debugview::KIND_MATERIAL,
+	add("G-buffer: normal and sun (gbufferTex)", lighting::gbuffer_texture(lighting::GBUFFER_DATA), debugview::KIND_COLOR,
 		s.width, s.height);
+	add("G-buffer: light (gbufferLightTex)", lighting::gbuffer_texture(lighting::GBUFFER_LIGHT), debugview::KIND_COLOR,
+		s.width, s.height);
+	add("G-buffer: material (gbufferMaterialTex)", lighting::gbuffer_texture(lighting::GBUFFER_MATERIAL),
+		debugview::KIND_MATERIAL, s.width, s.height);
+	for (const LayerTexture &l : k_layers)
+		add(l.title, lighting::gbuffer_texture(l.texture), l.texture == lighting::GBUFFER_DEPTH ? debugview::KIND_DEPTH
+			: debugview::KIND_COLOR, s.width, s.height);
+	for (int i = 0; i < lighting::MIRROR_TEXTURES; i++)
+		add(std::string("Mirror of the water (") + k_mirror[i] + ")", lighting::mirror_texture((lighting::MirrorTexture)i),
+			i == lighting::MIRROR_DEPTH ? debugview::KIND_DEPTH : debugview::KIND_COLOR, s.width, s.height);
 	add("Shadows (shadowTex)", lighting::shadow_texture(), debugview::KIND_DEPTH_MAP, s.shadow_size, s.shadow_size);
 	add("Previous shadows (shadowTexPrev)", lighting::shadow_texture_prev(), debugview::KIND_DEPTH_MAP,
 		s.shadow_size, s.shadow_size);
@@ -871,10 +917,16 @@ void render(const Scene &scene, const GameState &game_state)
 	request.distance = (float)std::clamp(setting(g_pack.shadow_distance), 8.0, 1000.0);
 	request.glass = g_pack.shadow_glass;
 	request.gbuffer = g_pack.gbuffer;
+	request.gbuffer_layers = g_pack.gbuffer_layers;
+	request.gbuffer_relief = setting(g_pack.gbuffer_relief) > 0.0;
 	request.gbuffer_distance = (float)std::max(setting(g_pack.gbuffer_distance), 0.0);
 	request.overhead = g_pack.overhead;
 	request.overhead_resolution = std::clamp((int)setting(g_pack.overhead_resolution), 128, 4096);
 	request.overhead_distance = (float)std::clamp(setting(g_pack.overhead_distance), 8.0, 512.0);
+	request.mirror = g_pack.water_mirror && setting(g_pack.water_mirror_scale) > 0.0;
+	request.mirror_scale = (float)std::clamp(setting(g_pack.water_mirror_scale), 0.1, 1.0);
+	request.mirror_distance = (float)std::max(setting(g_pack.water_mirror_distance), 0.0);
+	request.mirror_plants = (float)std::max(setting(g_pack.water_mirror_plants), 0.0);
 	// Under a sky the game hides there is no sun; a pack can bring its own
 	// light ([shadows] hidden_sky_light): the shadow maps are drawn
 	// from it and the passes get it as lightDirection
@@ -894,11 +946,18 @@ void render(const Scene &scene, const GameState &game_state)
 	voxels::Request world;
 	world.world = g_pack.world && g_world_units_ok;
 	auto bricks = [](double nodes, int most) { return std::clamp((int)std::lround(nodes / 16.0), 2, most) * 16; };
-	world.width = bricks(setting(g_pack.world_width), 16);
-	world.height = bricks(setting(g_pack.world_height), 16);
+	const double wide = setting(g_pack.world_width_override), high = setting(g_pack.world_height_override);
+	world.width = bricks(wide > 0 ? wide : setting(g_pack.world_width), 16);
+	world.height = bricks(high > 0 ? high : setting(g_pack.world_height), 16);
 	debugview::time_begin("Prisma: world grid");
 	voxels::render(world, state);
 	debugview::time_end();
+	if (g_pack.lamp_shadows) {
+		debugview::time_begin("Prisma: shadows from lamps");
+		lighting::render_lamp_shadows((int)std::lround(setting(g_pack.lamp_shadow_count)),
+			std::clamp((int)setting(g_pack.lamp_shadow_resolution), 32, 512), state);
+		debugview::time_end();
+	}
 	debugview::set_state(state);
 
 	if (prepare_targets(scene) && prepare_buffers(scene.color.width, scene.color.height, world)) {
@@ -958,7 +1017,7 @@ void render(const Scene &scene, const GameState &game_state)
 			gl::ActiveTexture(GL_TEXTURE0 + 2);
 			gl::BindTexture(GL_TEXTURE_2D, lighting::shadow_texture());
 			gl::ActiveTexture(GL_TEXTURE0 + 3);
-			gl::BindTexture(GL_TEXTURE_2D, lighting::gbuffer_texture());
+			gl::BindTexture(GL_TEXTURE_2D, lighting::gbuffer_texture(lighting::GBUFFER_DATA));
 			gl::ActiveTexture(GL_TEXTURE0 + 4);
 			gl::BindTexture(GL_TEXTURE_2D, lighting::shadow_texture_prev());
 			if (p.shadow_tex_prev >= 0)
@@ -973,7 +1032,7 @@ void render(const Scene &scene, const GameState &game_state)
 				gl::Uniform1i(p.sky_tex, g_sky_unit_ok ? k_sky_unit : 0);
 			if (g_extra_units_ok) {
 				gl::ActiveTexture(GL_TEXTURE0 + k_light_unit);
-				gl::BindTexture(GL_TEXTURE_2D, lighting::gbuffer_light_texture());
+				gl::BindTexture(GL_TEXTURE_2D, lighting::gbuffer_texture(lighting::GBUFFER_LIGHT));
 				gl::ActiveTexture(GL_TEXTURE0 + k_overhead_unit);
 				gl::BindTexture(GL_TEXTURE_2D, lighting::overhead_texture());
 			}
@@ -984,10 +1043,33 @@ void render(const Scene &scene, const GameState &game_state)
 				gl::Uniform1i(p.overhead_tex, g_extra_units_ok ? k_overhead_unit : 4);
 			if (g_material_unit_ok) {
 				gl::ActiveTexture(GL_TEXTURE0 + k_material_unit);
-				gl::BindTexture(GL_TEXTURE_2D, lighting::gbuffer_material_texture());
+				gl::BindTexture(GL_TEXTURE_2D, lighting::gbuffer_texture(lighting::GBUFFER_MATERIAL));
 			}
 			if (p.gbuffer_material_tex >= 0)
 				gl::Uniform1i(p.gbuffer_material_tex, g_material_unit_ok ? k_material_unit : 4);
+			for (int i = 0; i < k_layer_textures; i++) {
+				if (p.layer_tex[i] < 0)
+					continue;
+				GLuint texture = lighting::gbuffer_texture(k_layers[i].texture);
+				if (!texture && k_layers[i].texture == lighting::GBUFFER_DEPTH)
+					texture = scene.depth.texture;
+				gl::ActiveTexture(GL_TEXTURE0 + (GLenum)(api::GBUFFER_LAYER_UNIT + i));
+				gl::BindTexture(GL_TEXTURE_2D, texture ? texture : nothing_texture());
+				gl::Uniform1i(p.layer_tex[i], api::GBUFFER_LAYER_UNIT + i);
+			}
+			for (int i = 0; i < lighting::MIRROR_TEXTURES; i++) {
+				if (p.mirror_tex[i] < 0)
+					continue;
+				const GLuint texture = lighting::mirror_texture((lighting::MirrorTexture)i);
+				gl::ActiveTexture(GL_TEXTURE0 + (GLenum)(api::WATER_MIRROR_UNIT + i));
+				gl::BindTexture(GL_TEXTURE_2D, texture ? texture : nothing_texture());
+				gl::Uniform1i(p.mirror_tex[i], api::WATER_MIRROR_UNIT + i);
+			}
+			if (p.lamp_shadow_tex >= 0) {
+				gl::ActiveTexture(GL_TEXTURE0 + api::LAMP_SHADOW_UNIT);
+				gl::BindTexture(GL_TEXTURE_2D_ARRAY, lighting::lamp_shadow_texture());
+				gl::Uniform1i(p.lamp_shadow_tex, api::LAMP_SHADOW_UNIT);
+			}
 			if (p.color_tex >= 0)
 				gl::Uniform1i(p.color_tex, 0);
 			if (p.depth_tex >= 0)

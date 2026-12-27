@@ -26,6 +26,10 @@ extern const char *const GLSL;
 extern const char *const SHADOW_GLSL;
 // GLSL: the world grid's samplers and lookups (worldColor, worldLight...)
 extern const char *const WORLD_GLSL;
+// GLSL: the shadows of entities from the lamps (lampShadow). For passes
+extern const char *const LAMPS_GLSL;
+// GLSL: the world mirrored in the water (waterMirrorAt...). For passes
+extern const char *const MIRROR_GLSL;
 // GLSL: what things are made of (PRISMA_SURFACE_*) and, with PRISMA_GAME_FRAGMENT
 // defined, nodeSurface()
 extern const char *const SURFACES_GLSL;
@@ -44,7 +48,10 @@ constexpr int GAME_BUFFER_UNIT = WORLD_BUFFER_UNIT + WORLD_BUFFERS, GAME_BUFFERS
 constexpr int WORLD_SURFACE_UNIT = GAME_BUFFER_UNIT + GAME_BUFFERS, SURFACE_UNIT = WORLD_SURFACE_UNIT + 1;
 // The skins of its nodes (nodes/skins.hpp). A card has at least 48 units
 constexpr int WORLD_SKIN_UNIT = SURFACE_UNIT + 1, SKINS_UNIT = WORLD_SKIN_UNIT + 1, TILES_UNIT = SKINS_UNIT + 1;
-static_assert(TILES_UNIT < 48);
+constexpr int GBUFFER_LAYER_UNIT = TILES_UNIT + 1; // and the four after it, for passes only
+constexpr int LAMP_SHADOW_UNIT = GBUFFER_LAYER_UNIT + 5;
+constexpr int WATER_MIRROR_UNIT = LAMP_SHADOW_UNIT + 1; // and the three after it
+static_assert(WATER_MIRROR_UNIT + 3 < 48);
 
 enum Field {
 	F_viewMatrix,
@@ -87,6 +94,12 @@ enum Field {
 	F_prevWorldOrigin,
 	F_worldSize,
 	F_worldAge,
+	F_lampShadowCount,
+	F_lampShadowPosition,
+	F_lampShadowMatrix,
+	F_lampShadowRange,
+	F_waterMirrorAvailable,
+	F_waterMirrorHeight,
 	F_viewSize,
 	F_texelSize,
 	F_frameTime,

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Flay Krunegan
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/nodes/nodes.hpp"
+#include "core/nodes/relief.hpp"
 #include "core/dev/developer.hpp"
 #include "core/hooks/glapi.hpp"
 #include "core/nodes/surfaces.hpp"
@@ -18,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 
 namespace prisma::nodes {
@@ -42,6 +44,7 @@ constexpr uint8_t ALPHA_OPAQUE = 2;
 
 static std::vector<Definition> g_definitions;
 static unsigned g_session = 0;
+static std::thread::id g_reader; // the thread that reads the definitions: the client's
 static bool g_hooked = false;
 static std::filesystem::path g_log_dir;
 
@@ -110,10 +113,9 @@ static Tile read_tile(Reader &r)
 	if (t.has_color)
 		for (uint8_t &c : t.color)
 			c = r.u8();
-	if (flags & 16) // scale
-		r.u8();
-	if (flags & 32) // align style
-		r.u8();
+	const uint8_t scale = flags & 16 ? r.u8() : 0;
+	t.aligned = flags & 32 && r.u8() == 1;
+	t.spans = t.aligned && scale ? scale : 1;
 	return t;
 }
 
@@ -355,6 +357,7 @@ static void read_definitions(const std::string &data)
 		return;
 	}
 	g_definitions = std::move(definitions);
+	g_reader = std::this_thread::get_id();
 	g_props = props;
 	forget_blocks();
 	find_tile_surfaces();
@@ -416,6 +419,7 @@ static std::unordered_map<std::string, Place> g_places, g_first_frames;
 static std::unordered_map<std::string, std::vector<uint32_t>> g_palettes;
 
 static std::unordered_map<std::string, Surface> g_tile_surfaces;
+static std::unordered_map<std::string, uint8_t> g_tile_spans;
 struct Row {
 	int base = 0;
 	std::vector<std::string> names;
@@ -454,7 +458,12 @@ static Surface surface_of(const std::string &texture)
 static void find_tile_surfaces()
 {
 	std::unordered_map<std::string, std::array<float, SURFACE_COUNT>> votes;
+	g_tile_spans.clear();
 	for (const Definition &d : g_definitions) {
+		for (int i = 0; i < 6 && d.known; i++)
+			for (const Tile *t : {&d.tiles[i], &d.overlay[i]})
+				if (t->spans > 1)
+					g_tile_spans[t->name] = t->spans;
 		if (!d.known || d.surface == SURFACE_UNKNOWN)
 			continue;
 		auto vote = [&](const Tile &t, float weight) {
@@ -505,6 +514,7 @@ static void add_texture(GLuint texture, std::vector<std::string> names, bool arr
 
 void on_delete_texture(GLuint texture)
 {
+	forget_relief(texture);
 	auto row = g_rows.find(texture);
 	if (row == g_rows.end())
 		return;
@@ -549,6 +559,15 @@ Place place_of(const Tile &tile)
 			return it->second;
 	}
 	return {};
+}
+
+int spans_of(GLuint texture, int layer)
+{
+	auto row = g_rows.find(texture);
+	if (row == g_rows.end() || layer >= (int)row->second.names.size())
+		return 1;
+	auto it = g_tile_spans.find(std::string(tile_name(row->second.names[(size_t)layer])));
+	return it == g_tile_spans.end() ? 1 : it->second;
 }
 
 const uint32_t *palette(const std::string &name)
@@ -802,6 +821,59 @@ static void hk_node_definitions(void *client, void *packet)
 	g_received = {};
 }
 
+// Luanti's TextureOverride: a line of the override.txt of a texture pack. The
+// server doesn't know them, unless it is this very program
+struct TextureOverride {
+	unsigned char node[STRING_SIZE], texture[STRING_SIZE];
+	uint32_t targets;
+	uint8_t spans;
+};
+static_assert(sizeof(TextureOverride) == 56);
+using ApplyOverrides = void (*)(void *, const LuantiVector *);
+static ApplyOverrides o_apply_overrides = nullptr;
+
+static void hk_apply_overrides(void *manager, const LuantiVector *overrides)
+{
+	o_apply_overrides(manager, overrides);
+	const size_t size = (size_t)(overrides->end - overrides->begin);
+	if (!size || size % sizeof(TextureOverride) || g_definitions.empty() || g_reader != std::this_thread::get_id())
+		return;
+	std::unordered_map<std::string_view, Definition *> named;
+	for (Definition &d : g_definitions)
+		if (d.known)
+			named[d.name] = &d;
+	int applied = 0;
+	for (const unsigned char *at = overrides->begin; at < overrides->end; at += sizeof(TextureOverride)) {
+		TextureOverride o;
+		std::memcpy(&o, at, sizeof o);
+		auto it = named.find(luanti_string(at));
+		if (it == named.end())
+			continue;
+		const std::string_view texture = luanti_string(at + offsetof(TextureOverride, texture));
+		auto apply = [&](int bit, Tile &t) {
+			if (!(o.targets >> bit & 1))
+				return;
+			t.name = texture;
+			if (o.spans) {
+				t.aligned = true;
+				t.spans = o.spans;
+			}
+		};
+		static constexpr int k_bits[6] = {0, 1, 3, 2, 5, 4}, k_overlay_bits[6] = {14, 15, 16, 17, 19, 18};
+		for (int i = 0; i < 6; i++) {
+			apply(k_bits[i], it->second->tiles[i]);
+			apply(k_overlay_bits[i], it->second->overlay[i]);
+		}
+		apply(8, it->second->special);
+		applied++;
+	}
+	if (!applied)
+		return;
+	find_tile_surfaces();
+	g_session++;
+	log::info("Nodes: %d changed by the texture pack", applied);
+}
+
 using AddArrayTexture = void *(*)(void *, const LuantiVector *, uint32_t *);
 static AddArrayTexture o_add_array_texture = nullptr;
 
@@ -863,6 +935,9 @@ void install(const std::filesystem::path &log_dir)
 		{"_ZN13TextureSource10getPaletteE" STRING_ARGUMENT},
 		{"_ZN12MapBlockMeshC1EP6ClientP12MeshMakeData"},
 	};
+	platform::Symbol overrides[] = {
+		{"_ZN14NodeDefManager21applyTextureOverridesERKNSt3__16vectorI15TextureOverrideNS0_9allocatorIS2_EEEE"},
+	};
 #undef STRING_ARGUMENT
 	if (!platform::find_symbols(symbols, (int)std::size(symbols))) {
 		std::string missing;
@@ -897,6 +972,11 @@ void install(const std::filesystem::path &log_dir)
 	ok = ok && entry(textures, symbols[5], (void *)&hk_get_palette);
 	ok = ok && platform::redirect_calls(symbols[6].address, (void *)&hk_make_mesh, 1);
 	g_hooked = ok;
+	if (ok && platform::find_symbols(overrides, 1)) {
+		o_apply_overrides = reinterpret_cast<ApplyOverrides>(overrides[0].address);
+		if (!platform::redirect_calls(overrides[0].address, (void *)&hk_apply_overrides, 2))
+			log::error("Nodes: the override.txt of texture packs can't be read");
+	}
 	log::info("Nodes: %s (%.0f ms)", ok ? "Luanti's own data is read" : "Luanti's own data can't be read: the world grid "
 		"is worked out from what it draws", (uptime() - start) * 1000);
 }

@@ -20,6 +20,7 @@ constexpr int SKIN = 8, SKINS_WIDE = 128, SKINS_HIGH = 512; // texels of a skin,
 struct Layer {
 	Place place;
 	std::array<uint8_t, 3> tint = {255, 255, 255};
+	uint8_t spans = 1;
 };
 struct Drawing {
 	int tile;
@@ -77,6 +78,7 @@ static uint16_t tile_of(const Tile &base, const Tile &overlay, const std::array<
 	auto layer = [&](const Tile &t) {
 		Layer l;
 		l.place = place_of(t);
+		l.spans = t.spans;
 		l.tint = t.has_color ? std::array<uint8_t, 3>{t.color[0], t.color[1], t.color[2]} : color;
 		return l;
 	};
@@ -122,10 +124,12 @@ uint16_t skin_of(uint16_t id, uint8_t param2)
 		const bool swapped = dot(right, k_right[side]) == 0;
 		const int along = dot(right, swapped ? k_down[side] : k_right[side]);
 		const int across = dot(down, swapped ? k_right[side] : k_down[side]);
-		const uint16_t tile = tile_of(d.tiles[k_tile[own]], d.overlay[k_tile[own]], color);
+		const Tile &base = d.tiles[k_tile[own]];
+		const uint16_t tile = tile_of(base, d.overlay[k_tile[own]], color);
 		texel[side * 4] = (uint8_t)tile;
 		texel[side * 4 + 1] = (uint8_t)(tile >> 8);
-		texel[side * 4 + 2] = (uint8_t)((swapped ? 1 : 0) | (along < 0 ? 2 : 0) | (across < 0 ? 4 : 0));
+		texel[side * 4 + 2] = base.aligned ? 0 :
+			(uint8_t)((swapped ? 1 : 0) | (along < 0 ? 2 : 0) | (across < 0 ? 4 : 0));
 		texel[side * 4 + 3] = 255;
 	}
 	g_first_row = std::min(g_first_row, row);
@@ -154,16 +158,16 @@ uniform sampler2D uPlain[2];
 uniform sampler2DArray uArray[2];
 uniform ivec4 uLayers; // of the base and the overlay: which one (-1: a plain texture, -2: none)
 uniform vec4 uTint[2];
-uniform vec2 uCorner;
+uniform vec2 uCorner, uSpans;
 out vec4 result;
-vec4 part(sampler2D plain, sampler2DArray array, int layer, vec4 tint)
+vec4 part(sampler2D plain, sampler2DArray array, int layer, vec4 tint, float spans)
 {
 	if (layer < -1)
 		return vec4(0.0);
 	vec2 at = gl_FragCoord.xy - uCorner - 0.5;
 	vec4 sum = vec4(0.0);
 	for (int i = 0; i < 16; i++) {
-		vec2 uv = (at + (vec2(i % 4, i / 4) + 0.5) / 4.0) / 16.0;
+		vec2 uv = (at + (vec2(i % 4, i / 4) + 0.5) / 4.0) / (16.0 * spans);
 		vec4 c = layer < 0 ? texelFetch(plain, ivec2(uv * vec2(textureSize(plain, 0))), 0) :
 			texelFetch(array, ivec3(uv * vec2(textureSize(array, 0).xy), layer), 0);
 		sum += vec4(c.rgb * c.a, c.a);
@@ -172,8 +176,8 @@ vec4 part(sampler2D plain, sampler2DArray array, int layer, vec4 tint)
 }
 void main()
 {
-	vec4 over = part(uPlain[1], uArray[1], uLayers.y, uTint[1]);
-	result = over + part(uPlain[0], uArray[0], uLayers.x, uTint[0]) * (1.0 - over.a);
+	vec4 over = part(uPlain[1], uArray[1], uLayers.y, uTint[1], uSpans.y);
+	result = over + part(uPlain[0], uArray[0], uLayers.x, uTint[0], uSpans.x) * (1.0 - over.a);
 }
 )";
 
@@ -248,7 +252,7 @@ void draw_skins()
 	gl::Uniform1i(uniform("uPlain[1]"), 1);
 	gl::Uniform1i(uniform("uArray[0]"), 2);
 	gl::Uniform1i(uniform("uArray[1]"), 3);
-	const GLint layers = uniform("uLayers"), corner = uniform("uCorner");
+	const GLint layers = uniform("uLayers"), corner = uniform("uCorner"), spans = uniform("uSpans");
 	const GLint tints[2] = {uniform("uTint[0]"), uniform("uTint[1]")};
 	for (const Drawing &d : g_waiting) {
 		GLint layer[4] = {};
@@ -264,6 +268,7 @@ void draw_skins()
 		const int x = d.tile % TILES_WIDE * TILE, y = d.tile / TILES_WIDE * TILE;
 		gl::Uniform4iv(layers, 1, layer);
 		gl::Uniform2f(corner, (float)x, (float)y);
+		gl::Uniform2f(spans, d.base.spans, d.overlay.spans);
 		gl::Viewport(x, y, TILE, TILE);
 		gl::DrawArrays(GL_TRIANGLES, 0, 3);
 	}

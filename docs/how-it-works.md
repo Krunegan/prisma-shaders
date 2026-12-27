@@ -56,8 +56,11 @@ draws, except where the pack asks for it:
   can extend, patch or replace it with the pack's `game/<shader>/` files.
 - **Prisma's own maps**, when the pack declares them: a shadow map drawn
   from the sun or the moon, a G-buffer with the surfaces' normals, light and
-  material, and an overhead map of the terrain's height. They are drawn
-  again from the geometry the game sent this frame.
+  material (and, if asked for, their own colours, the relief of their textures,
+  and glass and water apart), an overhead map of the terrain's height, the
+  shadows of players and creatures as the lamps near them see them, and the
+  world mirrored in the water. They are drawn again from the geometry the game
+  has sent.
 - **The passes.** After Luanti draws the world and before its own
   post-processing, the core runs the pack's passes in order: full-screen
   fragment shaders, or compute shaders with OpenGL 4.3. Each reads the scene,

@@ -10,6 +10,34 @@ version, `api` in `pack.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- `gbuffer_layers = true`: the colour of each surface as its texture has it,
+  without Luanti's light or fog (`gbufferAlbedo()`); and glass and liquids
+  apart (`gbufferGlass()`), with the G-buffer and its depth
+  (`gbufferDepthTex`) telling of what is behind them. For clear water that
+  takes colour with its depth, refraction, or things lit behind glass.
+- `gbuffer_relief`: normals with the relief that the textures suggest
+  (`gbufferReliefNormal()`, `gbufferReliefOpen()`). The joints of bricks,
+  boards and cobbles sink, darker or lighter than the rest.
+- `[lamp_shadows]`: the shadows that players and creatures cast from the lamps
+  of the world grid (`lampShadow()`), each lamp apart.
+- `[water_mirror]`: the world above the nearest water drawn again as its
+  reflection (`waterMirrorAt()` and the rest). It reaches the edges of the
+  screen and stays when the camera looks down.
+- Textures that cover several nodes (`align_style = "world"` with a `scale`)
+  have their relief worked out for each node, and mirrors show them at their size.
+- `width_override` and `height_override` in `[world]`: the size of the grid by
+  a second option, besides the profile.
+
+### Fixed
+
+- On servers, the blocks that a texture pack changes with its `override.txt`
+  keep their material, their colour and their texture for the packs.
+- Where several faces of liquids overlap, `gbufferLightTex` tells of the nearest.
+- The G-buffer has the second layer of tiles, as the grass on the sides of
+  dirt, and not only what is under it.
+
 ## [1.2.0] — 2026-12-26
 
 ### Added

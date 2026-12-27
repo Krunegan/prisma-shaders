@@ -146,6 +146,8 @@ struct Culling {
 	GLenum front = 0x0901; // GL_CCW
 };
 Culling culling();
+// Whether it draws with polygon offset, as the second layer of a tile
+bool offset_fill();
 
 // What Prisma needs to know about the program in use to redraw its geometry.
 struct ProgramInfo {

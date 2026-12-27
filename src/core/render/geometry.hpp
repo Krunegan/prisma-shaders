@@ -29,6 +29,7 @@ struct Draw {
 	bool array_texture = false; // texture on unit 0 is a GL_TEXTURE_2D_ARRAY
 	bool transparent = false;   // blended material (water, stained glass...)
 	bool liquid = false;        // water and other liquids (lets the light through)
+	bool overlay = false;       // the second layer of a tile, on the same faces as the first
 	bool client = false;        // an entity drawn from the game's own memory (a copy)
 	int material = 0;           // MATERIAL_* below: what the G-buffer says it is
 	GLuint texture = 0;         // unit 0; 0 = no alpha test possible
@@ -57,6 +58,7 @@ struct Draw {
 	bool has_bounds = false;
 	float bounds_min[3] = {}, bounds_max[3] = {}; // local
 	unsigned long long frame = 0; // last frame in which the game drew it
+	unsigned order = 0;           // among what it drew in that frame
 };
 
 // Material ids of gbufferMaterialTex (PRISMA_MAT_* in passglsl.cpp)

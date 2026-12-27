@@ -5,6 +5,9 @@ in vec3 inPosition;
 in vec2 inTexCoord;
 uniform mat4 uMVP;
 out vec2 vTexCoord;
+#ifdef LAMP
+out float vDistance;
+#endif
 #ifdef ARRAY
 in uint inLayer;
 flat out uint vLayer;
@@ -32,4 +35,7 @@ void main()
 	}
 #endif
 	gl_Position = uMVP * pos;
+#ifdef LAMP
+	vDistance = gl_Position.w;
+#endif
 }

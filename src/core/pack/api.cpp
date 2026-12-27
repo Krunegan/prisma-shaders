@@ -11,6 +11,8 @@ namespace prisma::api {
 const char *const GLSL = embedded::api_glsl;
 const char *const SHADOW_GLSL = embedded::shadows_glsl;
 const char *const WORLD_GLSL = embedded::world_glsl;
+const char *const LAMPS_GLSL = embedded::lamps_glsl;
+const char *const MIRROR_GLSL = embedded::mirror_glsl;
 const char *const SURFACES_GLSL = embedded::surfaces_glsl;
 
 static const char *const k_names[F_COUNT] = {
@@ -20,6 +22,7 @@ static const char *const k_names[F_COUNT] = {
 	"nearPlane", "farPlane", "shadowAvailable", "shadowMatrix", "shadowMatrixPrev", "shadowBlend", "shadowDistance", "shadowDepthRange", "shadowMapSize",
 	"overheadAvailable", "overheadMatrix", "overheadDistance", "overheadDepthRange", "overheadMapSize",
 	"worldAvailable", "worldOrigin", "prevWorldOrigin", "worldSize", "worldAge",
+	"lampShadowCount", "lampShadowPosition", "lampShadowMatrix", "lampShadowRange", "waterMirrorAvailable", "waterMirrorHeight",
 	"viewSize", "texelSize", "frameTime", "frameTimeCounter", "animationTimer", "frameCounter",
 };
 
@@ -100,6 +103,17 @@ void upload(const Locations &l, const GameState &s)
 	v3(F_prevWorldOrigin, s.prev_world_origin);
 	v3(F_worldSize, s.world_size);
 	f1(F_worldAge, s.world_age);
+	i1(F_waterMirrorAvailable, s.water_mirror_available);
+	f1(F_waterMirrorHeight, s.water_mirror_height);
+	i1(F_lampShadowCount, s.lamp_shadows);
+	if (s.lamp_shadows > 0) {
+		if (loc[F_lampShadowPosition] >= 0)
+			gl::Uniform3fv(loc[F_lampShadowPosition], s.lamp_shadows, &s.lamp_shadow_position[0].x);
+		if (loc[F_lampShadowMatrix] >= 0)
+			gl::UniformMatrix4fv(loc[F_lampShadowMatrix], s.lamp_shadows, 0, s.lamp_shadow_matrix[0].m);
+		if (loc[F_lampShadowRange] >= 0)
+			gl::Uniform4fv(loc[F_lampShadowRange], s.lamp_shadows, s.lamp_shadow_range[0]);
+	}
 	v2(F_viewSize, (float)s.width, (float)s.height);
 	v2(F_texelSize, s.width > 0 ? 1.f / s.width : 0.f, s.height > 0 ? 1.f / s.height : 0.f);
 	f1(F_frameTime, s.frame_time);

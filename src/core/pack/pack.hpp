@@ -142,6 +142,11 @@ struct Pack {
 	double hidden_sky_dir[3] = {0, 1, 0};
 	// gbuffer = true: normals and sky light of the scene for the passes
 	bool gbuffer = false;
+	// gbuffer_layers = true: also the colours without light, and glass and
+	// liquids apart from what is behind them
+	bool gbuffer_layers = false;
+	// gbuffer_relief: with it, normals with the relief of the textures; 0 = no
+	Setting gbuffer_relief{0};
 	// gbuffer_distance: map blocks farther than this (nodes) are left out of
 	// the G-buffer; 0 = none are
 	Setting gbuffer_distance{0};
@@ -151,6 +156,14 @@ struct Pack {
 	// [world]: the nodes around the camera as a 3D grid (voxels.hpp)
 	bool world = false;
 	Setting world_width{128}, world_height{64}; // nodes
+	Setting world_width_override{0}, world_height_override{0}; // instead of those, when more than 0
+	// [lamp_shadows]: Prisma draws the shadows that entities cast from the
+	// lamps of that grid
+	bool lamp_shadows = false;
+	Setting lamp_shadow_count{8}, lamp_shadow_resolution{128};
+	// [water_mirror]: Prisma draws the world mirrored in the nearest water
+	bool water_mirror = false;
+	Setting water_mirror_scale{0.5}, water_mirror_distance{0}, water_mirror_plants{0};
 	// hide = [...]: Luanti's own clouds, dynamic shadows and post-processing
 	// effects ("bloom", "volumetric_light", "exposure", "tonemapping"), for
 	// packs that replace them

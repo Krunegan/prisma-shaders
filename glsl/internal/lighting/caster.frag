@@ -9,6 +9,11 @@ flat in uint vLayer;
 #else
 uniform sampler2D uTexture;
 #endif
+#ifdef LAMP
+in float vDistance;
+uniform vec2 uRange;
+out vec4 fragShadow; // lampShadowTex
+#endif
 void main()
 {
 #ifdef ARRAY
@@ -18,4 +23,7 @@ void main()
 #endif
 	if (a < uAlphaRef)
 		discard;
+#ifdef LAMP
+	fragShadow = vec4(1.0, clamp((uRange.y - vDistance) / (uRange.y - uRange.x), 0.0, 1.0), 0.0, 1.0);
+#endif
 }

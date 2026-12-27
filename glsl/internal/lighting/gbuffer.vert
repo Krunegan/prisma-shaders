@@ -12,6 +12,15 @@ uniform vec4 uLight;
 out vec2 vTexCoord;
 out vec3 vNormal;
 out vec4 vLight;
+#ifdef LAYERS
+uniform bool uHasTint;
+out vec3 vTint;
+out vec3 vPlace; // turned as the world, for its derivatives
+#endif
+#ifdef MIRROR
+uniform vec4 uClip; // what is under the water stays out
+out float gl_ClipDistance[1];
+#endif
 #ifdef ARRAY
 in uint inLayer;
 flat out uint vLayer;
@@ -43,6 +52,13 @@ void main()
 	// Luanti's vertex colour (encode_light in its mapblock_mesh.cpp):
 	// rgb = half the light level, the larger of its two light banks;
 	// a = share of the day bank (sunlight) in it.
-	vLight = uHasLight ? uLight : inColor;
+	vLight = uHasLight ? uLight : inColor.bgra; // (Luanti's order)
+#ifdef LAYERS
+	vTint = uHasTint ? inColor.bgr : vec3(1.0);
+	vPlace = uNormalMatrix * pos.xyz;
+#endif
+#ifdef MIRROR
+	gl_ClipDistance[0] = dot(uClip, pos);
+#endif
 	gl_Position = uMVP * pos;
 }

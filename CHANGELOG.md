@@ -29,6 +29,13 @@ version, `api` in `pack.toml`.
   have their relief worked out for each node, and mirrors show them at their size.
 - `width_override` and `height_override` in `[world]`: the size of the grid by
   a second option, besides the profile.
+- `min_prisma` in `pack.toml`: the oldest Prisma a pack works with. An older one
+  says so and does not use the pack.
+- The launcher shows the packs that need a newer Prisma, but does not install
+  them or update to them.
+- The launcher looks for new versions of Prisma and of the downloaded packs
+  when it opens, and says when there are any. It can be turned off on Settings
+  (`check_updates=0`).
 
 ### Fixed
 

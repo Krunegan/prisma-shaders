@@ -81,7 +81,7 @@ bool segments(const char *id, float &t, float width, int count, float mark = -1)
 // An entry of a sidebar: a number column (may be ""), the label in capitals,
 // a detail on the right. Selected, the row is inverted.
 bool nav_item(const char *number, std::string_view label, bool selected, const char *detail = nullptr,
-	ImU32 color = col::text);
+	ImU32 color = col::text, ImU32 detail_color = col::error);
 
 // Buttons with their label in monospaced capitals: framed, and inverted for
 // the one main action of a view.

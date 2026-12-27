@@ -179,6 +179,7 @@ struct Pack {
 	std::vector<Buffer> buffers;
 	std::map<std::string, GameShader> game; // by Luanti shader name
 	std::vector<std::string> errors;   // the pack is not used
+	bool refused = false;              // ...for its min_prisma: nothing else of it was read
 	std::vector<std::string> warnings; // it is, but something deserves a look
 };
 

@@ -58,6 +58,9 @@ private:
 	void draw_close_dialog();
 	void draw_remove_dialog();
 	void start_download(bool install, const std::string &folder);
+	void look_for_updates();
+	// The release of Prisma after this one, or "" (none, or not known)
+	std::string new_prisma();
 	void refresh_installed();
 	// A pack's screenshots: read on a thread the first time `key` is asked
 	// for, shown as a row of thumbnails; a click opens the viewer
@@ -99,6 +102,7 @@ private:
 		std::string version;
 	};
 	std::map<std::string, Installed> installed_; // by folder
+	int updates_ = 0;                            // how many of those can be updated
 	std::string removing_;                       // the pack whose removal is being asked
 	std::shared_ptr<ShotLoader> shots_;
 	std::string detail_;  // "Download packs" shows this pack in full ("" = the list)

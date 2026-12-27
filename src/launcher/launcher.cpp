@@ -36,6 +36,7 @@ void Config::load(const fs::path &ini)
 	toggle_key = ini::get(ini, "keys", "toggle", toggle_key);
 	apply_luanti_settings = ini::get_int(ini, "prisma", "apply_luanti_settings", 1) != 0;
 	show_window = ini::get_int(ini, "prisma", "show_window", 1) != 0;
+	check_updates = ini::get_int(ini, "prisma", "check_updates", 1) != 0;
 }
 
 void Config::save(const fs::path &ini) const
@@ -53,6 +54,7 @@ void Config::save(const fs::path &ini) const
 	put("prisma", "packs", packs_dir);
 	put("prisma", "apply_luanti_settings", apply_luanti_settings ? "" : "0");
 	put("prisma", "show_window", show_window ? "" : "0");
+	put("prisma", "check_updates", check_updates ? "" : "0");
 	put("keys", "menu", menu_key);
 	put("keys", "toggle", toggle_key);
 }
@@ -91,6 +93,10 @@ PackInfo read_pack(const fs::path &pack_dir, const std::string &folder_name)
 	p.description = str("description");
 	p.author = str("author");
 	p.version = str("version");
+	if (std::string why = pack::check_min_prisma(doc.get("min_prisma")); !why.empty()) {
+		p.error = "pack.toml: " + why;
+		return p;
+	}
 	if (std::string why = pack::check_api(doc.get("api")); !why.empty()) {
 		p.error = "pack.toml: " + why;
 		return p;

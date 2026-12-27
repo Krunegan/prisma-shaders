@@ -123,6 +123,11 @@ void open_folder(const fs::path &folder)
 	ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+void open_url(const std::string &url)
+{
+	ShellExecuteW(nullptr, L"open", utf8_path(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 // ---------------------------------------------------------------- the window
 
 LRESULT CALLBACK window_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -229,6 +234,7 @@ WindowResult run_window(const fs::path &prisma_dir, const fs::path &ini, Config 
 	platform.choose_folder = choose_folder;
 	platform.luanti_version = luanti_version;
 	platform.open_folder = open_folder;
+	platform.open_url = open_url;
 	Ui ui(prisma_dir, ini, config, platform);
 	g_ui = &ui;
 

@@ -6,6 +6,7 @@
 	apply the same way:
 
 	  * `api`: required, a whole number no higher than this Prisma's.
+	  * `min_prisma`: optional, the oldest Prisma the pack works with.
 	  * [luanti]: only Luanti's rendering settings, the ones that turn its own
 	    effects on or off or tune them. Security, network, account,
 	    path and gameplay settings are never allowed, nor shader_path (it
@@ -13,7 +14,7 @@
 	    from Luanti 5.17.0's builtin/settingtypes.txt.
 */
 #include "common/toml.hpp"
-#include "common/version.hpp"
+#include "common/versions.hpp"
 
 #include <cmath>
 #include <string>
@@ -86,6 +87,19 @@ inline std::string check_api(const toml::Value *api)
 	if ((int)api->num > PRISMA_API_VERSION)
 		return "api = " + std::to_string((int)api->num) + ": the pack needs a newer Prisma (this one has API " +
 			current + "). Update Prisma.";
+	return {};
+}
+
+// Why the pack's `min_prisma` (null if missing: any Prisma) is not acceptable, or "" if it is.
+inline std::string check_min_prisma(const toml::Value *min)
+{
+	if (!min)
+		return {};
+	versions::Numbers numbers;
+	if (min->type != toml::Value::String || !versions::parse(min->str, numbers))
+		return "min_prisma must be a version in quotes, e.g. min_prisma = \"1.3.0\"";
+	if (!versions::meets(min->str))
+		return "the pack needs Prisma " + min->str + " or newer, and this is " PRISMA_VERSION ". Update Prisma.";
 	return {};
 }
 

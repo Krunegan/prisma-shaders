@@ -279,7 +279,7 @@ bool segments(const char *id, float &t, float width, int count, float mark)
 	return changed;
 }
 
-bool nav_item(const char *number, std::string_view text, bool selected, const char *detail, ImU32 color)
+bool nav_item(const char *number, std::string_view text, bool selected, const char *detail, ImU32 color, ImU32 detail_color)
 {
 	ImGui::PushStyleColor(ImGuiCol_Header, col::text);
 	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, selected ? col::text : IM_COL32(255, 255, 255, 14));
@@ -304,7 +304,7 @@ bool nav_item(const char *number, std::string_view text, bool selected, const ch
 	if (detail) {
 		float w = label_size(detail, 0.7f).x;
 		float dy = std::round((min.y + max.y - label_size("A", 0.7f).y) * 0.5f);
-		draw_label(dl, ImVec2(right - w, dy), detail, selected ? col::ink : col::error, 0.7f);
+		draw_label(dl, ImVec2(right - w, dy), detail, selected ? col::ink : detail_color, 0.7f);
 		right -= w + S(8);
 	}
 	dl->PushClipRect(ImVec2(x, min.y), ImVec2(right, max.y), true);

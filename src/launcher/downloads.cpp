@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Flay Krunegan
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "launcher/downloads.hpp"
+#include "common/pack_rules.hpp"
 #include "common/sha256.hpp"
 #include "common/toml.hpp"
 #include "common/util.hpp"
@@ -18,7 +19,7 @@ namespace fs = std::filesystem;
 
 // Limits: an index or a pack bigger than this is refused
 constexpr std::size_t k_max_index = 4u << 20;
-constexpr std::size_t k_max_refs = 4u << 20; // the branches, tags and pull requests of prisma-packs
+constexpr std::size_t k_max_refs = 4u << 20; // the branches, tags and pull requests of a repository
 constexpr std::uint64_t k_max_file = 64ull << 20;
 constexpr std::uint64_t k_max_pack = 256ull << 20;
 constexpr std::size_t k_max_files = 2000;
@@ -39,6 +40,11 @@ std::vector<const RemoteFile *> RemotePack::screenshots() const
 			out.push_back(&f);
 	std::sort(out.begin(), out.end(), [](const RemoteFile *a, const RemoteFile *b) { return a->path < b->path; });
 	return out;
+}
+
+bool RemotePack::fits() const
+{
+	return min_prisma.empty() || versions::meets(min_prisma);
 }
 
 static std::string lower(std::string s)
@@ -166,21 +172,23 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 		error = "index.toml: format = 1 expected (this Prisma may be too old for the repository)";
 		return false;
 	}
-	// The pack folders, in file order
-	std::vector<std::string> folders;
+	// The packs' tables, in file order
+	std::vector<std::string> tables;
 	for (const std::string &key : doc.order) {
-		if (!key.starts_with("packs."))
+		size_t dot = key.find('.');
+		if (dot == std::string::npos || (key.substr(0, dot) != "packs" && key.substr(0, dot) != "newer_packs"))
 			continue;
-		std::string folder = key.substr(6, key.find('.', 6) - 6);
-		if (std::find(folders.begin(), folders.end(), folder) == folders.end())
-			folders.push_back(folder);
+		std::string table = key.substr(0, key.find('.', dot + 1));
+		if (std::find(tables.begin(), tables.end(), table) == tables.end())
+			tables.push_back(table);
 	}
 	std::set<std::string> seen; // folder names, ignoring case (Windows)
-	for (const std::string &folder : folders) {
+	for (const std::string &table : tables) {
+		const std::string folder = table.substr(table.find('.') + 1);
 		RemotePack p;
 		p.folder = folder;
 		auto str = [&](const char *field) {
-			const toml::Value *v = doc.get("packs." + folder + "." + field);
+			const toml::Value *v = doc.get(table + "." + field);
 			return v && v->type == toml::Value::String ? v->str : std::string();
 		};
 		p.name = str("name");
@@ -188,6 +196,7 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 		p.author = str("author");
 		p.license = str("license");
 		p.description = str("description");
+		p.min_prisma = str("min_prisma");
 		if (p.name.empty())
 			p.name = folder;
 		std::string why;
@@ -197,7 +206,9 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 			why = "listed twice";
 		else if (p.version.empty())
 			why = "no version";
-		const toml::Value *files = doc.get("packs." + folder + ".files");
+		else if (versions::Numbers n; doc.get(table + ".min_prisma") && !versions::parse(p.min_prisma, n))
+			why = "min_prisma is not a version";
+		const toml::Value *files = doc.get(table + ".files");
 		if (why.empty() && (!files || files->type != toml::Value::Array || files->items.empty()))
 			why = "no files";
 		std::set<std::string> paths;
@@ -223,7 +234,7 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 			why = "more than " + std::to_string(k_max_screenshots) + " screenshots";
 		// The thumbnails, one for each screenshot (an index without them is
 		// fine: the page then shows the screenshots themselves)
-		const toml::Value *thumbs = doc.get("packs." + folder + ".thumbnails");
+		const toml::Value *thumbs = doc.get(table + ".thumbnails");
 		if (why.empty() && thumbs) {
 			std::vector<std::string> wanted;
 			for (const RemoteFile *s : p.screenshots())
@@ -283,14 +294,41 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 
 // ---------------------------------------------------------------- sources
 
+// The list of references of a repository, as Git clients read it (Git's
+// smart HTTP protocol): GitHub's API allows 60 requests an hour to each
+// address without an account, often shared by many players
+static bool read_refs(const HttpGet &get, const std::string &repository, std::string &refs, std::string &error)
+{
+	return get("https://github.com/" + repository + ".git/info/refs?service=git-upload-pack", {}, k_max_refs, refs, error);
+}
+
+bool latest_prisma(const HttpGet &get, std::string &version, std::string &error)
+{
+	std::string refs;
+	if (!read_refs(get, k_prisma_repository, refs, error)) {
+		error = "could not reach " + std::string(k_prisma_repository) + ": " + error;
+		return false;
+	}
+	version.clear();
+	const std::string start = " refs/tags/v";
+	for (std::size_t at = refs.find(start); at != std::string::npos; at = refs.find(start, at + 1)) {
+		std::size_t from = at + start.size();
+		std::string tag = refs.substr(from, refs.find_first_of(std::string_view("\n\0", 2), from) - from);
+		versions::Numbers n;
+		if (versions::parse(tag, n) && (version.empty() || versions::newer(tag, version)))
+			version = tag;
+	}
+	if (version.empty()) {
+		error = "GitHub did not give the releases of " + std::string(k_prisma_repository);
+		return false;
+	}
+	return true;
+}
+
 bool open_github(const HttpGet &get, Source &source, std::string &error)
 {
-	// The branch's commit from the list of references Git clients read
-	// (Git's smart HTTP protocol): GitHub's API allows 60 requests an hour
-	// to each address without an account, often shared by many players
 	std::string refs;
-	std::string url = std::string("https://github.com/") + k_repository + ".git/info/refs?service=git-upload-pack";
-	if (!get(url, {}, k_max_refs, refs, error)) {
+	if (!read_refs(get, k_repository, refs, error)) {
 		bool missing = error.find("answered 404") != std::string::npos || error.find("answered 401") != std::string::npos;
 		error = missing ? std::string(k_repository) + " is not on GitHub (yet): there are no packs to download" :
 			"could not reach " + std::string(k_repository) + ": " + error;
@@ -407,6 +445,10 @@ bool install(const Source &source, const RemotePack &pack, const fs::path &packs
 		error = "not a valid folder name: " + pack.folder;
 		return false;
 	}
+	if (!pack.fits()) {
+		error = pack.name + " " + pack.version + " needs Prisma " + pack.min_prisma + " or newer, and this is " PRISMA_VERSION;
+		return false;
+	}
 	const fs::path dest = packs_folder / utf8_path(pack.folder);
 	std::string old_version;
 	if (fs::exists(dest, ec) && !downloaded_version(dest, old_version)) {
@@ -441,6 +483,16 @@ bool install(const Source &source, const RemotePack &pack, const fs::path &packs
 			return fail(f.path + ": " + why);
 		if (body.size() != f.size || sha256(body) != f.sha256)
 			return fail(f.path + " is not what the index says: refused");
+		if (f.path == "pack.toml") {
+			toml::Document doc;
+			if (!toml::parse(body, doc, why))
+				return fail("pack.toml: " + why);
+			why = pack::check_min_prisma(doc.get("min_prisma"));
+			if (why.empty())
+				why = pack::check_api(doc.get("api"));
+			if (!why.empty())
+				return fail("pack.toml: " + why);
+		}
 		if (!write_file(tmp / utf8_path(f.path), body))
 			return fail("cannot write " + f.path);
 		done += f.size;

@@ -57,6 +57,7 @@ name = "Example"
 description = "A concise description of the pack."
 author = "Author"
 version = "1.0"
+min_prisma = "1.3.0"
 
 gbuffer = true
 hide = ["clouds", "shadows"]
@@ -111,6 +112,15 @@ settings.
 Every pack needs a `pack.toml`, and `api` is required in it. `api` is the
 Prisma API version the pack is written for; the current version is 1. Prisma
 rejects a pack without `api` and a pack that requires a newer API.
+
+`min_prisma` is the oldest version of Prisma the pack works with, in quotes.
+An older one does not use the pack and tells the player which version it
+needs; the launcher shows such a pack, but does not install it. Without
+`min_prisma`, a pack is taken to work with any version. Set it to the version
+that brought the newest feature the pack cannot do without (see
+[CHANGELOG.md](../CHANGELOG.md)); a feature it only uses under an `#ifdef` does
+not count. Prisma up to 1.2.0 does not read `min_prisma`. A build with a version
+such as 1.3.0-dev counts as 1.3.0.
 
 The optional `[luanti]` section uses Luanti's `minetest.conf` setting names.
 Prisma starts the game with the pack's requested values in a separate config
@@ -928,6 +938,8 @@ installed. The repository's README states the full requirements; in short:
   `license`, the last one an SPDX identifier such as `CC-BY-4.0`. Prisma
   does not read `license`; the repository and the launcher do. Each new
   version is a new pull request with a higher `version`.
+- `min_prisma` says the oldest Prisma the pack works with, unless it works
+  with all of them.
 - The licence allows the pack to be copied and redistributed unchanged, and
   its full text is in the pack as `LICENSE.txt` or `LICENSE.md`.
 - The pack holds only pack data: `pack.toml`, GLSL (`.frag`, `.comp`,

@@ -5,7 +5,7 @@
 #include "common/sha256.hpp"
 #include "common/ui_theme.hpp"
 #include "common/util.hpp"
-#include "common/version.hpp"
+#include "common/versions.hpp"
 #include "launcher/downloads.hpp"
 #include "launcher/image.hpp"
 
@@ -168,6 +168,9 @@ struct DownloadJob {
 	downloads::Source source;
 	std::uint64_t bytes = 0, total = 0;
 	bool folder_changed = false; // a pack was installed or removed
+	// Looking for a new version of Prisma
+	bool looking = false;
+	std::string latest, look_error;
 };
 
 static std::string megabytes(std::uint64_t bytes)
@@ -337,6 +340,11 @@ Ui::Ui(const fs::path &prisma_dir, const fs::path &ini, Config &config, Platform
 		page_ = Page::Downloads;
 	else
 		page_ = Page::Pack;
+	if (config_.check_updates) {
+		look_for_updates();
+		asked_index_ = true; // the packs' updates
+		start_download(false, "");
+	}
 }
 
 Ui::~Ui() = default;
@@ -611,6 +619,7 @@ void Ui::draw_screenshot_viewer()
 void Ui::refresh_installed()
 {
 	installed_.clear();
+	updates_ = 0;
 	std::lock_guard<std::mutex> guard(job_->lock);
 	std::error_code ec;
 	for (const downloads::RemotePack &p : job_->index.packs) {
@@ -618,7 +627,34 @@ void Ui::refresh_installed()
 		fs::path dir = listed_folder_ / utf8_path(p.folder);
 		i.present = fs::exists(dir, ec);
 		i.downloaded = i.present && downloads::downloaded_version(dir, i.version);
+		if (i.downloaded && i.version != p.version && p.fits())
+			updates_++;
 	}
+}
+
+void Ui::look_for_updates()
+{
+	std::shared_ptr<DownloadJob> job = job_;
+	{
+		std::lock_guard<std::mutex> guard(job->lock);
+		if (job->looking)
+			return;
+		job->looking = true;
+	}
+	std::thread([job] {
+		std::string version, error;
+		downloads::latest_prisma(downloads::https_get, version, error);
+		std::lock_guard<std::mutex> guard(job->lock);
+		job->latest = version;
+		job->look_error = error;
+		job->looking = false;
+	}).detach();
+}
+
+std::string Ui::new_prisma()
+{
+	std::lock_guard<std::mutex> guard(job_->lock);
+	return versions::newer(job_->latest) ? job_->latest : "";
 }
 
 // Asks for the list of packs (install = false) or downloads one, on a thread
@@ -720,7 +756,7 @@ bool Ui::working()
 {
 	{
 		std::lock_guard<std::mutex> guard(job_->lock);
-		if (job_->busy)
+		if (job_->busy || job_->looking)
 			return true;
 	}
 	std::lock_guard<std::mutex> guard(shots_->lock);
@@ -825,8 +861,9 @@ void Ui::draw_sidebar()
 	ImGui::Unindent(S(14));
 	ImGui::Dummy(ImVec2(0, S(4)));
 
-	// The list scrolls; "Download packs" and "Settings" always stay at the bottom
-	const float bottom_h = 2 * std::round(ImGui::GetFrameHeight() * 1.05f) + S(24);
+	// The list scrolls; what is under it always stays at the bottom
+	const std::string update = new_prisma();
+	const float bottom_h = (update.empty() ? 2 : 3) * std::round(ImGui::GetFrameHeight() * 1.05f) + S(24);
 	ImGui::BeginChild("packs", ImVec2(0, -bottom_h), 0, ImGuiWindowFlags_NoBackground);
 	if (packs_.empty()) {
 		ImGui::Indent(S(14));
@@ -846,7 +883,11 @@ void Ui::draw_sidebar()
 
 	hairline(ImGui::GetCursorScreenPos().y + S(6));
 	ImGui::Dummy(ImVec2(0, S(14)));
-	if (ui::nav_item("", "Download packs", page_ == Page::Downloads))
+	if (!update.empty() && ui::nav_item("", "Update Prisma", false, update.c_str(), col::text, col::accent) && platform_.open_url)
+		platform_.open_url(downloads::k_releases_page);
+	const std::string updates = updates_ == 1 ? "1 update" : std::to_string(updates_) + " updates";
+	if (ui::nav_item("", "Download packs", page_ == Page::Downloads, updates_ ? updates.c_str() : nullptr, col::text,
+			col::accent))
 		page_ = Page::Downloads;
 	if (ui::nav_item("", "Settings", page_ == Page::Settings, is_executable(config_.luanti) ? nullptr : "Luanti missing"))
 		page_ = Page::Settings;
@@ -1113,6 +1154,8 @@ void Ui::draw_download_details(const downloads::RemotePack &p, bool busy)
 	by += "version " + p.version;
 	if (!p.license.empty())
 		by += "  ·  " + p.license;
+	if (!p.min_prisma.empty())
+		by += "  ·  Prisma " + p.min_prisma + " or newer";
 	by += "  ·  " + megabytes(p.total_size());
 	ui::label(by, col::muted, 0.72f);
 	ImGui::Dummy(ImVec2(0, S(8)));
@@ -1132,6 +1175,18 @@ void Ui::draw_download_details(const downloads::RemotePack &p, bool busy)
 void Ui::draw_pack_actions(const downloads::RemotePack &p, bool busy, bool with_details)
 {
 	const Installed &state = installed_[p.folder];
+	const bool fits = p.fits();
+	const std::string needs = "needs Prisma " + p.min_prisma;
+	// On the same line when it fits, else below
+	auto tail = [](const std::string &text, ImU32 color) {
+		// The label is drawn in capitals at 0.72 of the font: a generous estimate of its width
+		float need = S(14) + ImGui::CalcTextSize(text.c_str()).x * 1.1f;
+		ImGui::SameLine(0, S(14));
+		if (ImGui::GetContentRegionAvail().x < need)
+			ImGui::NewLine();
+		ImGui::AlignTextToFramePadding();
+		ui::label(text, color, 0.72f);
+	};
 	auto details = [&] {
 		if (!with_details)
 			return;
@@ -1142,17 +1197,23 @@ void Ui::draw_pack_actions(const downloads::RemotePack &p, bool busy, bool with_
 	};
 	ImGui::BeginDisabled(busy);
 	if (!state.present) {
+		ImGui::BeginDisabled(!fits);
 		if (ui::primary_button("Install"))
 			start_download(true, p.folder);
-		ImGui::SameLine();
-		details();
+		ImGui::EndDisabled();
+		if (with_details) {
+			ImGui::SameLine();
+			details();
+		}
+		if (!fits)
+			tail(needs, col::accent);
 	} else if (!state.downloaded) {
 		hint("Your packs folder already has a pack called " + p.folder + " that was not downloaded here: "
 			 "Prisma leaves it alone.", &k_accent_text);
 		details();
 	} else {
 		bool newer = state.version != p.version;
-		if (newer) {
+		if (newer && fits) {
 			if (ui::primary_button("Update"))
 				start_download(true, p.folder);
 			ImGui::SameLine();
@@ -1169,13 +1230,9 @@ void Ui::draw_pack_actions(const downloads::RemotePack &p, bool busy, bool with_
 			details();
 		}
 		std::string text = newer ? "version " + state.version + " installed" : "installed";
-		// The label is drawn in capitals at 0.72 of the font: a generous estimate of its width
-		float need = S(14) + ImGui::CalcTextSize(text.c_str()).x * 1.1f;
-		ImGui::SameLine(0, S(14));
-		if (ImGui::GetContentRegionAvail().x < need)
-			ImGui::NewLine();
-		ImGui::AlignTextToFramePadding();
-		ui::label(text, newer ? col::accent : col::ok, 0.72f);
+		if (newer && !fits)
+			text = state.version + " installed  ·  " + p.version + " " + needs;
+		tail(text, newer ? col::accent : col::ok);
 	}
 	ImGui::EndDisabled();
 }
@@ -1342,6 +1399,30 @@ void Ui::draw_settings_page()
 	hint(config_.show_window ? "If you turn it off, Prisma will open the game directly." :
 							   "Prisma will open the game directly. To show it again: prisma --configure");
 #endif
+	ImGui::Dummy(ImVec2(0, S(4)));
+	if (toggle_row("##updates", "Look for updates of Prisma and of the packs", config_.check_updates) && config_.check_updates)
+		look_for_updates();
+	bool looking;
+	std::string latest, look_error;
+	{
+		std::lock_guard<std::mutex> guard(job_->lock);
+		looking = job_->looking;
+		latest = job_->latest;
+		look_error = job_->look_error;
+	}
+	if (looking) {
+		hint("Looking for updates…", &k_accent_text);
+	} else if (versions::newer(latest)) {
+		hint("Prisma " + latest + " is out. This is " PRISMA_VERSION ".", &k_accent_text);
+		if (ui::button("Open its page") && platform_.open_url)
+			platform_.open_url(downloads::k_releases_page);
+	} else if (!look_error.empty()) {
+		hint(look_error, &k_error_text);
+	} else if (!latest.empty()) {
+		hint("Prisma " PRISMA_VERSION " is up to date.", &k_ok_text);
+	} else {
+		hint("When this window opens, Prisma reads on GitHub which versions are out.");
+	}
 }
 
 // ---------------------------------------------------------------- keys

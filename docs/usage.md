@@ -38,12 +38,23 @@ eight to a page, each with its screenshots.
 
 - **Install** downloads a pack into the packs folder.
 - **Update** appears when a newer version is published.
+- A pack that needs a newer Prisma is shown with the version it needs, and
+  cannot be installed until Prisma is updated.
 - **Remove** deletes a pack that was downloaded there.
 - **Details** shows the pack's description and all of its screenshots.
 
 Packs can also be copied by hand into the packs folder (`shaderpacks/`
 next to Prisma, unless another one is chosen on **Settings**). The launcher
 updates and removes only the packs it downloaded.
+
+## Updates
+
+When its window opens, the launcher looks on GitHub for new versions of
+Prisma and of the downloaded packs. With a new Prisma, **Update Prisma**
+appears on the left and opens the page to download it; Prisma does not
+replace itself. **Download packs** says how many packs have an update. Turn
+this off on **Settings**, with **Look for updates of Prisma and of the
+packs**.
 
 ## Playing
 
@@ -80,6 +91,7 @@ pack=                   ; the pack in use (its folder name); empty or not instal
 packs=                  ; the packs folder (default: shaderpacks next to Prisma)
 apply_luanti_settings=  ; 0: do not apply the Luanti settings a pack sets
 show_window=            ; 0: start the game without the window
+check_updates=          ; 0: do not look for updates when the window opens
 modern_context=         ; 0: keep the OpenGL context Luanti asks for (no compute passes)
 
 [keys]

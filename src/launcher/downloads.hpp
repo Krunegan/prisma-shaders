@@ -26,6 +26,13 @@
 	        "<sha256> <size> day.png",
 	    ]
 
+	    [newer_packs.Ribera]           # a pack for a Prisma after 1.2.0
+	    min_prisma = "1.3.0"           # the rest as in [packs]
+
+	The launchers up to 1.2.0 don't look at min_prisma and would install
+	what doesn't work with them: they only know [packs], so those packs are
+	in a table of their own.
+
 	The launcher asks GitHub for the latest commit of the main branch and
 	reads the index and every file of that one commit, so a download never
 	mixes two versions. A file whose size or SHA-256 is not the index's is
@@ -49,6 +56,9 @@ namespace prisma::launcher::downloads {
 // GitHub's owner/name of the repository and its branch
 inline constexpr const char *k_repository = "Krunegan/prisma-packs";
 inline constexpr const char *k_branch = "main";
+// Prisma's own repository, and where the player gets a new version
+inline constexpr const char *k_prisma_repository = "Krunegan/prisma-shaders";
+inline constexpr const char *k_releases_page = "https://github.com/Krunegan/prisma-shaders/releases/latest";
 // In each downloaded pack's folder
 inline constexpr const char *k_marker = ".prisma-download";
 // A pack's screenshots: PNG files in screenshots/, this many at most
@@ -65,12 +75,15 @@ struct RemoteFile {
 struct RemotePack {
 	std::string folder; // what it is installed as (and what goes in pack=)
 	std::string name, version, author, license, description;
+	std::string min_prisma; // the oldest Prisma it works with; "" = any
 	std::vector<RemoteFile> files;
 	// One per screenshot, in the same order; path = the screenshot's file name
 	std::vector<RemoteFile> thumbnails;
 	std::uint64_t total_size() const;
 	// The screenshots among the files, in name order
 	std::vector<const RemoteFile *> screenshots() const;
+	// Whether this Prisma is not too old for it
+	bool fits() const;
 };
 
 struct Index {
@@ -115,6 +128,9 @@ using HttpGet = std::function<bool(const std::string &url, const std::vector<std
 	std::size_t max_bytes, std::string &body, std::string &error)>;
 bool open_github(const HttpGet &get, Source &source, std::string &error);
 
+// The version of the last release of Prisma ("1.3.0"), from the tags of its repository
+bool latest_prisma(const HttpGet &get, std::string &version, std::string &error);
+
 // A folder laid out as the repository (for developers: [debug] packs_source)
 Source local_source(const std::filesystem::path &folder);
 
@@ -129,7 +145,7 @@ bool downloaded_version(const std::filesystem::path &pack_dir, std::string &vers
 
 // Downloads `pack` into `packs_folder`, replacing an earlier download of it.
 // `progress(done, total)` in bytes. Refuses to replace a folder that was not
-// downloaded.
+// downloaded, and a pack for a newer Prisma.
 bool install(const Source &source, const RemotePack &pack, const std::filesystem::path &packs_folder,
 	const std::function<void(std::uint64_t, std::uint64_t)> &progress, std::string &error);
 

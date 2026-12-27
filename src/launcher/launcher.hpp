@@ -15,6 +15,7 @@
 	    packs=                  packs folder (by default, shaderpacks next to the launcher)
 	    apply_luanti_settings=  0: don't apply the Luanti settings the pack asks for
 	    show_window=            0: open the game directly, without the configuration window
+	    check_updates=          0: don't look for updates when the window opens
 	section [keys]: menu=, toggle=
 	section [debug]: packs_source=  a folder laid out as prisma-packs, read
 	                                instead of GitHub (downloads.hpp)
@@ -36,6 +37,7 @@ struct Config {
 	std::string toggle_key = "End";
 	bool apply_luanti_settings = true;
 	bool show_window = true;
+	bool check_updates = true;
 
 	void load(const std::filesystem::path &ini);
 	void save(const std::filesystem::path &ini) const;
@@ -88,6 +90,7 @@ struct Platform {
 	// The version of that Luanti ("5.17.0"), or "" if unknown
 	std::function<std::string(const std::string &luanti)> luanti_version;
 	std::function<void(const std::filesystem::path &folder)> open_folder;
+	std::function<void(const std::string &url)> open_url;
 };
 
 // Shows the window until the player presses Play or closes it. `config`

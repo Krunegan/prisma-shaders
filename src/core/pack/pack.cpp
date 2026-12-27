@@ -344,6 +344,11 @@ static void read_manifest(const fs::path &root, Pack &pack)
 	pack.description = str("description");
 	pack.author = str("author");
 	pack.version = str("version");
+	if (std::string why = check_min_prisma(doc.get("min_prisma")); !why.empty()) {
+		pack.errors.push_back("pack.toml: " + why);
+		pack.refused = true;
+		return;
+	}
 	if (std::string why = check_api(doc.get("api")); !why.empty())
 		pack.errors.push_back("pack.toml: " + why);
 	else
@@ -731,6 +736,8 @@ Pack load(const fs::path &dir)
 		return pack;
 	}
 	read_manifest(root, pack);
+	if (pack.refused)
+		return pack; // the rest would only be errors of what this Prisma does not know
 
 	// Passes (optional: a pack may only change the game's shaders)
 	std::vector<fs::path> pass_files;

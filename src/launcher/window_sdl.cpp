@@ -127,6 +127,12 @@ void open_folder(const fs::path &folder)
 	run({"xdg-open", folder.string()}, out);
 }
 
+void open_url(const std::string &url)
+{
+	std::string out;
+	run({"xdg-open", url}, out);
+}
+
 } // namespace
 
 WindowResult run_window(const fs::path &prisma_dir, const fs::path &ini, Config &config)
@@ -158,6 +164,7 @@ WindowResult run_window(const fs::path &prisma_dir, const fs::path &ini, Config 
 	platform.choose_folder = choose_folder;
 	platform.luanti_version = luanti_version;
 	platform.open_folder = open_folder;
+	platform.open_url = open_url;
 	Ui ui(prisma_dir, ini, config, platform);
 
 	IMGUI_CHECKVERSION();

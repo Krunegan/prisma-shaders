@@ -116,6 +116,14 @@ packs are reviewed before they are published.
    text, or PNG screenshots. A pack with any other file is refused.
 3. A pack is downloaded to a hidden folder first and moved into the packs
    folder only when all of its files have passed.
+4. A pack whose `min_prisma` is newer than this Prisma is listed but not
+   installed. The index keeps the packs for a Prisma after 1.2.0 in a table of
+   their own, `[newer_packs]`: the launchers up to 1.2.0 do not look at
+   `min_prisma`, and do not read that table either.
+
+When its window opens, the launcher also reads the version tags of Prisma's
+own repository, to tell the player of a new release. It sends nothing but
+the request, and `check_updates=0` turns it off.
 
 Only the launcher uses the network. The core and the checker never do.
 

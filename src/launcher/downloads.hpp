@@ -25,13 +25,21 @@
 	    thumbnails = [                 # thumbnails/Aurora/ in the repository
 	        "<sha256> <size> day.png",
 	    ]
+	    more_screenshots = [           # the sixth and on, as in files
+	        "<sha256> <size> screenshots/night.png",
+	    ]
+	    more_thumbnails = [
+	        "<sha256> <size> night.png",
+	    ]
 
 	    [newer_packs.Ribera]           # a pack for a Prisma after 1.2.0
 	    min_prisma = "1.3.0"           # the rest as in [packs]
 
 	The launchers up to 1.2.0 don't look at min_prisma and would install
 	what doesn't work with them: they only know [packs], so those packs are
-	in a table of their own.
+	in a table of their own. They also refuse a whole pack with more than 5
+	screenshots: files and thumbnails have the first 5, and the rest go in
+	lists that those launchers don't read.
 
 	The launcher asks GitHub for the latest commit of the main branch and
 	reads the index and every file of that one commit, so a download never
@@ -62,7 +70,7 @@ inline constexpr const char *k_releases_page = "https://github.com/Krunegan/pris
 // In each downloaded pack's folder
 inline constexpr const char *k_marker = ".prisma-download";
 // A pack's screenshots: PNG files in screenshots/, this many at most
-inline constexpr std::size_t k_max_screenshots = 5;
+inline constexpr std::size_t k_max_screenshots = 15;
 inline constexpr std::uint64_t k_max_screenshot_bytes = 4ull << 20;
 inline constexpr std::uint64_t k_max_thumbnail_bytes = 512ull << 10;
 
@@ -80,7 +88,7 @@ struct RemotePack {
 	// One per screenshot, in the same order; path = the screenshot's file name
 	std::vector<RemoteFile> thumbnails;
 	std::uint64_t total_size() const;
-	// The screenshots among the files, in name order
+	// The screenshots among the files, in the order of name_before()
 	std::vector<const RemoteFile *> screenshots() const;
 	// Whether this Prisma is not too old for it
 	bool fits() const;
@@ -99,7 +107,9 @@ bool parse_index(const std::string &text, Index &index, std::string &error);
 bool valid_folder(const std::string &name);
 // Whether `path` (inside a pack, with '/') is one of its screenshots
 bool is_screenshot(const std::string &path);
-// The screenshots of an installed pack, in name order (at most k_max_screenshots)
+// The order of the screenshots: by name, with its numbers as numbers (2.png before 10.png)
+bool name_before(const std::string &a, const std::string &b);
+// The screenshots of an installed pack, in that order (at most k_max_screenshots)
 std::vector<std::filesystem::path> screenshots_in(const std::filesystem::path &pack_dir);
 // Why `path` (inside a pack) is refused, or "" if it is fine: it must stay
 // inside the pack, be a name every system can write, and be pack data

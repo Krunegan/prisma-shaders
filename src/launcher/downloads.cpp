@@ -38,7 +38,7 @@ std::vector<const RemoteFile *> RemotePack::screenshots() const
 	for (const RemoteFile &f : files)
 		if (is_screenshot(f.path))
 			out.push_back(&f);
-	std::sort(out.begin(), out.end(), [](const RemoteFile *a, const RemoteFile *b) { return a->path < b->path; });
+	std::sort(out.begin(), out.end(), [](const RemoteFile *a, const RemoteFile *b) { return name_before(a->path, b->path); });
 	return out;
 }
 
@@ -68,6 +68,37 @@ bool is_screenshot(const std::string &path)
 		lower(path.substr(path.size() - 4)) == ".png";
 }
 
+bool name_before(const std::string &a, const std::string &b)
+{
+	auto digit = [](char c) { return c >= '0' && c <= '9'; };
+	std::size_t i = 0, j = 0;
+	while (i < a.size() && j < b.size()) {
+		if (digit(a[i]) && digit(b[j])) {
+			while (i < a.size() && a[i] == '0')
+				i++;
+			while (j < b.size() && b[j] == '0')
+				j++;
+			const std::size_t from_a = i, from_b = j;
+			while (i < a.size() && digit(a[i]))
+				i++;
+			while (j < b.size() && digit(b[j]))
+				j++;
+			if (i - from_a != j - from_b)
+				return i - from_a < j - from_b;
+			if (const int c = a.compare(from_a, i - from_a, b, from_b, j - from_b))
+				return c < 0;
+		} else {
+			if (a[i] != b[j])
+				return (unsigned char)a[i] < (unsigned char)b[j];
+			i++;
+			j++;
+		}
+	}
+	if (a.size() - i != b.size() - j)
+		return a.size() - i < b.size() - j;
+	return a < b;
+}
+
 std::vector<fs::path> screenshots_in(const fs::path &pack_dir)
 {
 	std::vector<fs::path> out;
@@ -75,7 +106,8 @@ std::vector<fs::path> screenshots_in(const fs::path &pack_dir)
 	for (const fs::directory_entry &e : fs::directory_iterator(pack_dir / "screenshots", ec))
 		if (e.is_regular_file(ec) && is_screenshot("screenshots/" + to_utf8(e.path().filename())))
 			out.push_back(e.path());
-	std::sort(out.begin(), out.end());
+	std::sort(out.begin(), out.end(),
+		[](const fs::path &a, const fs::path &b) { return name_before(to_utf8(a.filename()), to_utf8(b.filename())); });
 	if (out.size() > k_max_screenshots)
 		out.resize(k_max_screenshots);
 	return out;
@@ -212,8 +244,14 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 		if (why.empty() && (!files || files->type != toml::Value::Array || files->items.empty()))
 			why = "no files";
 		std::set<std::string> paths;
-		if (why.empty()) {
-			for (const toml::Value &item : files->items) {
+		// more_screenshots: those the launchers up to 1.2.0 have no room for
+		const toml::Value *more = doc.get(table + ".more_screenshots");
+		if (why.empty() && more && more->type != toml::Value::Array)
+			why = "more_screenshots is not a list";
+		for (const toml::Value *list : {files, more}) {
+			if (!why.empty() || !list)
+				continue;
+			for (const toml::Value &item : list->items) {
 				RemoteFile f;
 				if (item.type != toml::Value::String) {
 					why = "a files entry is not text";
@@ -221,6 +259,10 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 				}
 				if (!parse_file_line(item.str, f, why))
 					break;
+				if (list == more && !is_screenshot(f.path)) {
+					why = f.path + " is not a screenshot";
+					break;
+				}
 				if (!paths.insert(lower(f.path)).second) {
 					why = f.path + " listed twice";
 					break;
@@ -234,15 +276,19 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 			why = "more than " + std::to_string(k_max_screenshots) + " screenshots";
 		// The thumbnails, one for each screenshot (an index without them is
 		// fine: the page then shows the screenshots themselves)
-		const toml::Value *thumbs = doc.get(table + ".thumbnails");
-		if (why.empty() && thumbs) {
+		const toml::Value *thumbs = doc.get(table + ".thumbnails"), *more_thumbs = doc.get(table + ".more_thumbnails");
+		if (why.empty() && (thumbs || more_thumbs)) {
 			std::vector<std::string> wanted;
 			for (const RemoteFile *s : p.screenshots())
 				wanted.push_back(s->path.substr(12)); // after "screenshots/"
-			if (thumbs->type != toml::Value::Array) {
-				why = "thumbnails is not a list";
-			} else {
-				for (const toml::Value &item : thumbs->items) {
+			for (const toml::Value *list : {thumbs, more_thumbs}) {
+				if (!why.empty() || !list)
+					continue;
+				if (list->type != toml::Value::Array) {
+					why = "thumbnails is not a list";
+					break;
+				}
+				for (const toml::Value &item : list->items) {
 					if (item.type != toml::Value::String) {
 						why = "a thumbnails entry is not text";
 						break;
@@ -264,14 +310,14 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 					}
 					p.thumbnails.push_back(f);
 				}
-				std::sort(p.thumbnails.begin(), p.thumbnails.end(),
-					[](const RemoteFile &a, const RemoteFile &b) { return a.path < b.path; });
-				std::vector<std::string> have;
-				for (const RemoteFile &f : p.thumbnails)
-					have.push_back(f.path);
-				if (why.empty() && have != wanted)
-					why = "the thumbnails are not one for each screenshot";
 			}
+			std::sort(p.thumbnails.begin(), p.thumbnails.end(),
+				[](const RemoteFile &a, const RemoteFile &b) { return name_before(a.path, b.path); });
+			std::vector<std::string> have;
+			for (const RemoteFile &f : p.thumbnails)
+				have.push_back(f.path);
+			if (why.empty() && have != wanted)
+				why = "the thumbnails are not one for each screenshot";
 		}
 		if (why.empty())
 			for (const RemoteFile *s : p.screenshots())

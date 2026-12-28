@@ -201,7 +201,7 @@ WindowResult run_window(const fs::path &prisma_dir, const fs::path &ini, Config 
 	wc.lpszClassName = L"PrismaLauncher";
 	RegisterClassExW(&wc);
 
-	// Sized to the screen it opens on, and centered on it
+	// It opens maximized; restored, sized to its screen and centered on it
 	POINT origin{0, 0};
 	HMONITOR monitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
 	MONITORINFO mi{sizeof mi};
@@ -243,7 +243,7 @@ WindowResult run_window(const fs::path &prisma_dir, const fs::path &ini, Config 
 	ui.setup(g_scale);
 	ImGui_ImplWin32_InitForOpenGL(wnd);
 	ImGui_ImplOpenGL3_Init();
-	ShowWindow(wnd, SW_SHOWNORMAL);
+	ShowWindow(wnd, SW_SHOWMAXIMIZED);
 	UpdateWindow(wnd);
 	SetForegroundWindow(wnd);
 

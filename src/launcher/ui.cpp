@@ -187,7 +187,7 @@ static std::string megabytes(std::uint64_t bytes)
 
 /*
 	A pack's screenshots, read and decoded on a thread; the window turns
-	them into textures. Thumbnails are cut to 16:9 and shrunk to one size, so
+	them into textures as each one arrives. Thumbnails are cut to 16:9 and shrunk to one size, so
 	every picture in the lists is alike; the viewer shows the whole image.
 
 	  local:<folder>                 an installed pack: thumbnails and the
@@ -201,13 +201,12 @@ struct Shot {
 	Image thumb, large;   // decoded, until they are textures
 	int large_w = 0, large_h = 0;
 	GLuint thumb_tex = 0, large_tex = 0;
-	bool ok = false;
 };
 
 struct ShotSet {
 	bool done = false;     // the thread finished
-	bool uploaded = false; // the window made the textures
-	std::vector<Shot> shots;
+	bool uploaded = false; // and the window made all the textures
+	std::vector<Shot> shots; // all of them from the start, without images until they arrive
 	std::string error;
 };
 
@@ -245,39 +244,42 @@ enum class Make { Thumbs, Large, Both };
 static void load_shots(const std::shared_ptr<ShotLoader> &loader, const std::string &key, size_t count, Make make,
 	ShotFetch fetch)
 {
+	auto set = std::make_shared<ShotSet>();
 	{
 		std::lock_guard<std::mutex> guard(loader->lock);
 		if (loader->sets.count(key))
 			return;
-		loader->sets[key] = std::make_shared<ShotSet>();
+		set->shots.resize(count);
+		loader->sets[key] = set;
 	}
-	std::thread([loader, key, count, make, fetch] {
-		std::vector<Shot> shots(count);
-		std::string error;
+	std::thread([loader, key, set, count, make, fetch] {
+		auto forgotten = [&] {
+			auto it = loader->sets.find(key);
+			return it == loader->sets.end() || it->second != set;
+		};
 		for (size_t i = 0; i < count; i++) {
 			std::string bytes, why;
-			Image img;
-			if (!fetch(i, bytes, why) || !decode_png(bytes, img, why)) {
-				error = why;
+			Image img, thumb, large;
+			const bool ok = fetch(i, bytes, why) && decode_png(bytes, img, why);
+			if (ok && make != Make::Large)
+				thumb = shrink(crop_to(img, 16, 9), k_thumb_width);
+			if (ok && make != Make::Thumbs)
+				large = shrink(img, k_large_width);
+			std::lock_guard<std::mutex> guard(loader->lock);
+			if (forgotten())
+				return;
+			if (!ok) {
+				set->error = why;
 				continue;
 			}
-			Shot &s = shots[i];
-			if (make != Make::Large)
-				s.thumb = shrink(crop_to(img, 16, 9), k_thumb_width);
-			if (make != Make::Thumbs) {
-				s.large = shrink(img, k_large_width);
-				s.large_w = s.large.width;
-				s.large_h = s.large.height;
-			}
-			s.ok = true;
+			Shot &s = set->shots[i];
+			s.large_w = large.width;
+			s.large_h = large.height;
+			s.thumb = std::move(thumb);
+			s.large = std::move(large);
 		}
 		std::lock_guard<std::mutex> guard(loader->lock);
-		auto it = loader->sets.find(key);
-		if (it == loader->sets.end())
-			return; // forgotten meanwhile
-		it->second->shots = std::move(shots);
-		it->second->error = error;
-		it->second->done = true;
+		set->done = true;
 	}).detach();
 }
 
@@ -417,7 +419,7 @@ void Ui::local_screenshots(const std::string &folder)
 		}
 		return true;
 	});
-	draw_screenshots(key, files.size(), folder);
+	draw_screenshots(key, folder);
 }
 
 std::string Ui::request_thumbnails(const std::string &folder)
@@ -451,13 +453,11 @@ void Ui::remote_screenshots(const std::string &folder)
 	std::string key = request_thumbnails(folder);
 	if (key.empty())
 		return;
-	RemoteShots r;
-	remote_shots(*job_, folder, r);
-	draw_screenshots(key, r.thumbs.size(), folder);
+	draw_screenshots(key, folder);
 }
 
-// The set of `key`, its textures made once its images are decoded (null if
-// it was never asked for)
+// The set of `key`, with the textures of the images that have arrived (null
+// if it was never asked for)
 std::shared_ptr<ShotSet> Ui::ready_screenshots(const std::string &key)
 {
 	std::lock_guard<std::mutex> guard(shots_->lock);
@@ -465,7 +465,7 @@ std::shared_ptr<ShotSet> Ui::ready_screenshots(const std::string &key)
 	if (it == shots_->sets.end())
 		return nullptr;
 	std::shared_ptr<ShotSet> set = it->second;
-	if (set->done && !set->uploaded) {
+	if (!set->uploaded) {
 		for (Shot &s : set->shots) {
 			if (s.thumb.width > 0)
 				s.thumb_tex = upload(s.thumb);
@@ -474,7 +474,7 @@ std::shared_ptr<ShotSet> Ui::ready_screenshots(const std::string &key)
 			s.thumb = Image(); // on the GPU now
 			s.large = Image();
 		}
-		set->uploaded = true;
+		set->uploaded = set->done;
 	}
 	return set;
 }
@@ -487,10 +487,10 @@ bool Ui::draw_cover(const std::string &key, float w, float h)
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), col::panel);
 	std::shared_ptr<ShotSet> set = key.empty() ? nullptr : ready_screenshots(key);
-	if (set && set->uploaded && !set->shots.empty() && set->shots[0].thumb_tex) {
+	if (set && !set->shots.empty() && set->shots[0].thumb_tex) {
 		dl->AddImage(texture_ref(set->shots[0].thumb_tex), p, ImVec2(p.x + w, p.y + h)); // both 16:9
 	} else {
-		const char *text = key.empty() ? "No screenshots" : (set && set->done ? "Not shown" : "Loading…");
+		const char *text = key.empty() ? "No screenshots" : (set && set->uploaded ? "Not shown" : "Loading…");
 		ImVec2 ts = ui::label_size(text, 0.66f, false);
 		ui::draw_label(dl, ImVec2(p.x + (w - ts.x) * 0.5f, p.y + (h - ts.y) * 0.5f), text, col::muted, 0.66f, false);
 	}
@@ -499,7 +499,7 @@ bool Ui::draw_cover(const std::string &key, float w, float h)
 }
 
 // A row of thumbnails, all 16:9; a click opens the viewer
-void Ui::draw_screenshots(const std::string &key, size_t expected, const std::string &folder)
+void Ui::draw_screenshots(const std::string &key, const std::string &folder)
 {
 	std::shared_ptr<ShotSet> set = ready_screenshots(key);
 	if (!set)
@@ -508,8 +508,7 @@ void Ui::draw_screenshots(const std::string &key, size_t expected, const std::st
 	const float w = std::round(h * 16.f / 9.f);
 	float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
 	ImDrawList *dl = ImGui::GetWindowDrawList();
-	size_t n = set->uploaded ? set->shots.size() : expected;
-	for (size_t i = 0; i < n; i++) {
+	for (size_t i = 0; i < set->shots.size(); i++) {
 		if (i > 0) {
 			ImGui::SameLine(0, S(8));
 			if (ImGui::GetCursorPosX() + w > right)
@@ -517,7 +516,7 @@ void Ui::draw_screenshots(const std::string &key, size_t expected, const std::st
 		}
 		ImGui::PushID((int)i);
 		ImVec2 p = ImGui::GetCursorScreenPos();
-		bool ready = set->uploaded && set->shots[i].thumb_tex;
+		bool ready = set->shots[i].thumb_tex != 0;
 		if (ImGui::InvisibleButton("shot", ImVec2(w, h)) && ready) {
 			viewing_ = key;
 			viewing_folder_ = folder;
@@ -537,28 +536,19 @@ void Ui::draw_screenshots(const std::string &key, size_t expected, const std::st
 void Ui::draw_screenshot_viewer()
 {
 	std::shared_ptr<ShotSet> gallery = viewing_.empty() ? nullptr : ready_screenshots(viewing_);
-	if (!gallery || !gallery->uploaded || gallery->shots.empty()) {
+	if (!gallery || gallery->shots.empty()) {
 		viewing_.clear();
 		return;
 	}
 	const size_t n = gallery->shots.size();
 	viewing_index_ = std::min(viewing_index_, n - 1);
 	// The whole image: in the gallery (an installed pack) or fetched now
-	const Shot *full = nullptr;
-	bool loading = false;
-	std::string failed;
-	std::shared_ptr<ShotSet> one;
-	if (viewing_.starts_with("local:")) {
-		full = &gallery->shots[viewing_index_];
-	} else {
-		one = ready_screenshots(request_full(viewing_folder_, viewing_index_));
-		if (one && one->uploaded && !one->shots.empty() && one->shots[0].ok)
-			full = &one->shots[0];
-		else if (one && one->done)
-			failed = one->error.empty() ? "it could not be read" : one->error;
-		else
-			loading = true;
-	}
+	const bool local = viewing_.starts_with("local:");
+	std::shared_ptr<ShotSet> from = local ? gallery : ready_screenshots(request_full(viewing_folder_, viewing_index_));
+	const size_t at = local ? viewing_index_ : 0;
+	const Shot *full = from && at < from->shots.size() && from->shots[at].large_tex ? &from->shots[at] : nullptr;
+	const bool loading = !full && !(from && from->uploaded);
+	const std::string failed = full || loading ? "" : from->error.empty() ? "it could not be read" : from->error;
 
 	if (!ImGui::IsPopupOpen("Screenshot"))
 		ImGui::OpenPopup("Screenshot");
@@ -568,7 +558,7 @@ void Ui::draw_screenshot_viewer()
 	if (ImGui::BeginPopupModal("Screenshot", nullptr,
 			ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
 		// The image's own shape once it is here, 16:9 meanwhile
-		float iw = full && full->large_tex ? (float)full->large_w : 16.f, ih = full && full->large_tex ? (float)full->large_h : 9.f;
+		float iw = full ? (float)full->large_w : 16.f, ih = full ? (float)full->large_h : 9.f;
 		const float bar = ImGui::GetFrameHeight() + S(10);
 		float scale = std::min((vp->Size.x * 0.92f - S(28)) / iw, (vp->Size.y * 0.92f - S(28) - bar) / ih);
 		ImVec2 size(std::round(iw * scale), std::round(ih * scale));
@@ -576,7 +566,7 @@ void Ui::draw_screenshot_viewer()
 		bool close = ImGui::InvisibleButton("image", size); // a click on it closes
 		ImDrawList *dl = ImGui::GetWindowDrawList();
 		ImVec2 q(p.x + size.x, p.y + size.y);
-		if (full && full->large_tex) {
+		if (full) {
 			dl->AddImage(texture_ref(full->large_tex), p, q);
 		} else {
 			// The thumbnail, blown up, until the image arrives

@@ -146,7 +146,7 @@ WindowResult run_window(const fs::path &prisma_dir, const fs::path &ini, Config 
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 	std::string title = std::string("Prisma ") + PRISMA_VERSION;
 	SDL_Window *window = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 920, 620,
-		SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+		SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_ALLOW_HIGHDPI);
 	SDL_GLContext gl = window ? SDL_GL_CreateContext(window) : nullptr;
 	if (!gl) {
 		std::fprintf(stderr, "Can't open the window: %s\n", SDL_GetError());

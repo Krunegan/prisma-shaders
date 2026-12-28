@@ -71,7 +71,7 @@ private:
 	std::string request_thumbnails(const std::string &folder);
 	// ...and its screenshot i whole, for the viewer
 	std::string request_full(const std::string &folder, size_t i);
-	void draw_screenshots(const std::string &key, size_t expected, const std::string &folder);
+	void draw_screenshots(const std::string &key, const std::string &folder);
 	// The first screenshot in a w x h frame; true when clicked
 	bool draw_cover(const std::string &key, float w, float h);
 	std::shared_ptr<struct ShotSet> ready_screenshots(const std::string &key);

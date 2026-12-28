@@ -209,6 +209,7 @@ struct MapView {
 	DMat4 lv;            // player space (of `cam`) -> light clip space
 	double cam[3] = {};
 	bool valid = false;
+	bool point = false; // from a light that stands somewhere: in perspective
 };
 static MapView g_map_view[2];
 
@@ -542,6 +543,26 @@ static bool outside(const geometry::Draw &d, const DMat4 &m, double margin)
 	return false;
 }
 
+// The same in perspective: no part of the box is in front, or all of it is past one side
+static bool outside_cone(const geometry::Draw &d, const DMat4 &m)
+{
+	if (!d.has_bounds)
+		return false;
+	int out[6] = {};
+	for (int i = 0; i < 8; i++) {
+		const double c[3] = {(i & 1) ? d.bounds_max[0] : d.bounds_min[0], (i & 2) ? d.bounds_max[1] : d.bounds_min[1],
+			(i & 4) ? d.bounds_max[2] : d.bounds_min[2]};
+		double o[4];
+		for (int r = 0; r < 4; r++)
+			o[r] = m.at(r, 0) * c[0] + m.at(r, 1) * c[1] + m.at(r, 2) * c[2] + m.at(r, 3);
+		for (int k = 0; k < 3; k++) {
+			out[k * 2] += o[k] > o[3];
+			out[k * 2 + 1] += o[k] < -o[3];
+		}
+	}
+	return std::any_of(std::begin(out), std::end(out), [](int n) { return n == 8; });
+}
+
 // ---------------------------------------------------------------- shadow map
 
 static double angle_between(const Vec3 &a, const Vec3 &b)
@@ -586,7 +607,7 @@ static unsigned draw_into(GLuint fbo, int resolution, double R, const MapView &v
 	const double margin = 48.0 / R;
 	return replay(CASTER, 0.70f, false, [&](const geometry::Draw &d, float *mvp, float *) {
 		DMat4 m = world_to_light * d.world;
-		if (outside(d, m, margin))
+		if (view.point ? outside_cone(d, m) : outside(d, m, margin))
 			return false;
 		to_float(m, mvp);
 		return true;
@@ -645,7 +666,34 @@ static unsigned draw_depth_map(GLuint fbo, int resolution, double R, const Vec3 
 	for (int k = 0; k < 3; k++)
 		view.cam[k] = cam[k];
 	view.valid = true;
+	view.point = false;
 	return draw_into(fbo, resolution, R, view, true);
+}
+
+// The same from a light that stands at `at`, straight down: `spread` nodes to
+// each side for each one down
+constexpr double POINT_NEAR = 2, POINT_FAR = 1024;
+
+static unsigned draw_point_map(GLuint fbo, int resolution, const Vec3 &at, double spread, const GameState &s,
+	MapView &view)
+{
+	const double rel[3] = {(double)at.x - s.camera_pos.x, (double)at.y - s.camera_pos.y, (double)at.z - s.camera_pos.z};
+	DMat4 lv = DMat4::scale(0);
+	lv.at(0, 0) = 1 / spread;
+	lv.at(0, 3) = -rel[0] / spread;
+	lv.at(1, 2) = 1 / spread;
+	lv.at(1, 3) = -rel[2] / spread;
+	const double slope = (POINT_FAR + POINT_NEAR) / (POINT_FAR - POINT_NEAR);
+	lv.at(2, 1) = -slope;
+	lv.at(2, 3) = rel[1] * slope - 2 * POINT_FAR * POINT_NEAR / (POINT_FAR - POINT_NEAR);
+	lv.at(3, 1) = -1;
+	lv.at(3, 3) = rel[1];
+	view.lv = lv;
+	view.cam[0] = s.camera_pos.x;
+	view.cam[1] = s.camera_pos.y;
+	view.cam[2] = s.camera_pos.z;
+	view.valid = view.point = true;
+	return draw_into(fbo, resolution, 1, view, true);
 }
 
 // A rectangle of texels of a map, [x0, x1) x [y0, y1)
@@ -669,6 +717,8 @@ static TexelRect entity_rect(const MapView &view, int resolution, double R)
 {
 	if (g_draws.empty() || !view.valid)
 		return {};
+	if (view.point)
+		return {0, 0, resolution, resolution};
 	const DMat4 world_to_light = view.lv * DMat4::translation(-view.cam[0], -view.cam[1], -view.cam[2]);
 	const double unbounded = 8.0 / R; // nodes, in clip units
 	double lo[2] = {1e30, 1e30}, hi[2] = {-1e30, -1e30};
@@ -738,18 +788,24 @@ static void draw_shadow_maps(const Request &r, GameState &s)
 	static int slot[2] = {0, 1}; // which texture holds A and B
 	static unsigned turn = 0;
 	static int resolution = 0;
+	static Vec3 point;
+	static float point_spread = 0;
 	bool redraw[2] = {false, false};
 	// The body itself, not s.light_dir: before this, previous_shadow() set that
 	// to the direction last frame's maps showed, so the keys never moved and
 	// the sun stayed where it was when the game started
-	const Vec3 L = s.light_body;
+	const bool stands = r.point_spread > 0;
+	const Vec3 L = stands ? Vec3{0, 1, 0} : s.light_body;
 	float len = L.length();
 	if (!(len > 0.5f) || !std::isfinite(len))
 		return; // no usable light this frame
 	double ahead = have_keys ? angle_between(key[1], L) : 1e9;
 	if (!std::isfinite(ahead))
 		ahead = 1e9;
-	if (ahead > step * 8 || resolution != r.resolution) { // first time, sun/moon swap, /time, new size
+	const bool other = point_spread != r.point_spread || (stands && (r.point - point).length() > 0);
+	point = r.point;
+	point_spread = r.point_spread;
+	if (ahead > step * 8 || resolution != r.resolution || other) { // first time, sun/moon swap, /time, new size
 		key[0] = key[1] = L;
 		ahead = 0;
 		redraw[0] = redraw[1] = true;
@@ -794,7 +850,8 @@ static void draw_shadow_maps(const Request &r, GameState &s)
 	for (int k = 0; k < 2; k++) {
 		int i = slot[k];
 		if (redraw[k] || !g_map_view[i].valid) {
-			drawn = draw_depth_map(g_terrain_fbo[i], r.resolution, R, key[k], s, g_map_view[i]);
+			drawn = stands ? draw_point_map(g_terrain_fbo[i], r.resolution, r.point, r.point_spread, s, g_map_view[i])
+				: draw_depth_map(g_terrain_fbo[i], r.resolution, R, key[k], s, g_map_view[i]);
 			terrain_generation[i]++;
 		}
 	}
@@ -826,8 +883,13 @@ static void draw_shadow_maps(const Request &r, GameState &s)
 	s.shadow_matrix = map_matrix(g_map_view[slot[1]], s);
 	s.shadow_blend = blend;
 	// The passes light the world from the direction the maps show.
-	Vec3 shown = key[0] * (1.f - blend) + key[1] * blend;
-	s.light_dir = shown.normalized();
+	if (stands) {
+		s.shadow_point = r.point - s.camera_pos;
+		s.light_dir = s.light_body;
+	} else {
+		s.light_dir = (key[0] * (1.f - blend) + key[1] * blend).normalized();
+	}
+	s.shadow_point_spread = r.point_spread;
 	s.shadow_available = true;
 	s.shadow_distance = (float)R;
 	s.shadow_depth_range = (float)depth_range(R);
@@ -1402,6 +1464,8 @@ void previous_shadow(GameState &s)
 	s.shadow_matrix = map_matrix(g_map_view[g_slot_latest], s);
 	s.shadow_blend = g_last_shadow.shadow_blend;
 	s.light_dir = g_last_shadow.light_dir;
+	s.shadow_point = g_last_shadow.shadow_point + g_last_shadow.camera_pos - s.camera_pos;
+	s.shadow_point_spread = g_last_shadow.shadow_point_spread;
 	s.shadow_distance = g_last_shadow.shadow_distance;
 	s.shadow_depth_range = g_last_shadow.shadow_depth_range;
 	s.shadow_size = g_last_shadow.shadow_size;

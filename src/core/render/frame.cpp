@@ -17,6 +17,7 @@
 #include "core/render/screen.hpp"
 #include "core/render/voxels.hpp"
 #include "core/hooks/sdl.hpp"
+#include "core/tracking/places.hpp"
 #include "core/tracking/tracker.hpp"
 #include "core/tracking/compat.hpp"
 #include "core/tracking/state.hpp"
@@ -149,6 +150,8 @@ static const GameState *state()
 	g_state_valid = (program && build_state(program, g_width, g_height, g_state)) ||
 		(sky && build_state(0, g_width, g_height, g_state));
 	apply_liquid(g_state);
+	g_state.camera_known = g_world_drawn;
+	places::find(g_state);
 	// Game shaders draw before this frame's maps and world grid: they get
 	// last frame's
 	lighting::previous_shadow(g_state);
@@ -203,12 +206,14 @@ static void run()
 		if (!geometry::sky_camera(wv, wvp))
 			return;
 		Vec3 camera, offset;
-		bool known = sky_camera_position(camera, offset);
+		bool sure = false, known = sky_camera_position(camera, offset, sure);
 		apply_sky_camera(g_state, wv, wvp, known ? &camera : nullptr);
 		if (known)
 			g_state.camera_offset = offset;
+		g_state.camera_known = known && sure;
 	}
 	apply_liquid(g_state);
+	places::find(g_state);
 	scene.only_sky = !g_world_drawn && !g_sky_captured;
 	pipeline::render(scene, g_state);
 }

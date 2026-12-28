@@ -120,6 +120,7 @@ set(PRISMA_CORE_SOURCES
 	src/core/render/voxels.cpp
 	src/core/render/lamps.cpp
 	src/core/tracking/compat.cpp
+	src/core/tracking/places.cpp
 	src/core/tracking/shader_catalog.cpp
 	src/core/tracking/tracker.cpp
 	src/core/tracking/state.cpp

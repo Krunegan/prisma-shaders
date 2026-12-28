@@ -9,9 +9,32 @@ uniform sampler2D shadowTex;     // depth of the world seen from the sun / moon
 uniform sampler2D shadowTexPrev; // the same from the previous sun direction (see shadowVisibility)
 
 // Player-space position -> shadow map (xy texture coordinates, z depth).
+// (Divided by w: with a light that stands somewhere the map is in perspective.)
 vec3 shadowCoord(vec3 playerPos)
 {
-	return (prisma.shadowMatrix * vec4(playerPos, 1.0)).xyz;
+	vec4 c = prisma.shadowMatrix * vec4(playerPos, 1.0);
+	return c.w > 0.0 ? c.xyz / c.w : vec3(2.0);
+}
+
+// Towards what casts the shadows from `playerPos`: prisma.lightDirection, or
+// the light of the place ([places.*] light_at)
+vec3 shadowLightDirection(vec3 playerPos)
+{
+	return prisma.shadowPoint.w > 0.0 ? normalize(prisma.shadowPoint.xyz - playerPos) : prisma.lightDirection;
+}
+
+// With a light that stands somewhere: how many nodes under it depth `z` of the map is
+float shadowPointDepth(float z)
+{
+	return 2048.0 / (1024.0 - z * 1022.0); // POINT_NEAR and POINT_FAR in lighting.cpp
+}
+
+// Nodes that a texel of the map covers at `playerPos`
+float shadowTexel(vec3 playerPos)
+{
+	float reach = prisma.shadowPoint.w > 0.0 ? prisma.shadowPoint.w * max(prisma.shadowPoint.y - playerPos.y, 1.0)
+		: prisma.shadowDistance;
+	return 2.0 * reach / prisma.shadowMapSize.x;
 }
 
 // 1 if `z` is not behind the depth at `st` (bilinear between texels).
@@ -32,16 +55,22 @@ float prismaShadowTap(sampler2D shadowTex, vec2 st, float z)
 
 float prismaShadowLookup(sampler2D shadowTex, mat4 shadowMatrix, vec3 playerPos, vec3 normal, float softness)
 {
-	float texel = 2.0 * prisma.shadowDistance / prisma.shadowMapSize.x;
-	vec3 L = prisma.lightDirection;
+	bool stands = prisma.shadowPoint.w > 0.0;
+	float texel = shadowTexel(playerPos);
+	vec3 L = shadowLightDirection(playerPos);
 	bool hasNormal = dot(normal, normal) > 0.01;
 	float cosL = hasNormal ? clamp(dot(normal, L), 0.05, 1.0) : 0.5;
 	float sinL = sqrt(1.0 - cosL * cosL);
 	vec3 p = playerPos + (hasNormal ? normal * texel * (1.0 + 1.5 * sinL) : L * texel * 2.0);
-	vec3 sc = (shadowMatrix * vec4(p, 1.0)).xyz;
+	if (stands)
+		p += L * texel * (1.0 + 2.0 * min(sinL / cosL, 4.0));
+	vec4 at = shadowMatrix * vec4(p, 1.0);
+	if (at.w <= 0.0)
+		return 1.0;
+	vec3 sc = at.xyz / at.w;
 	if (sc.z >= 1.0 || any(lessThan(sc.xy, vec2(0.0))) || any(greaterThan(sc.xy, vec2(1.0))))
 		return 1.0;
-	float z = sc.z - texel * (1.0 + 2.0 * min(sinL / cosL, 4.0)) / prisma.shadowDepthRange;
+	float z = stands ? sc.z : sc.z - texel * (1.0 + 2.0 * min(sinL / cosL, 4.0)) / prisma.shadowDepthRange;
 	float lit;
 	if (softness <= 0.0) {
 		lit = prismaShadowTap(shadowTex, sc.xy, z);

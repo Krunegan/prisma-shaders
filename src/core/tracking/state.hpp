@@ -23,6 +23,7 @@ struct GameState {
 	Mat4 prev_view, prev_proj;
 	Vec3 camera_pos, prev_camera_pos;
 	Vec3 camera_offset; // Luanti's render origin, in nodes
+	bool camera_known = false; // the position is really the absolute one: only map blocks tell it
 
 	bool sun_available = false; // from Luanti's shadow uniforms, or read from the sky
 	bool luanti_shadows = false; // Luanti's own dynamic shadows are on (pack.toml: requires = ["shadows"])
@@ -33,6 +34,7 @@ struct GameState {
 	                            // the shadow maps show (lighting.cpp), which lags behind it
 	float time_of_day = 0.5f;   // 0..1, 0.5 = noon; -1 if unknown
 	bool sky_hidden = false;    // the game hid the sky: Luanti draws no sun or moon, far from its clouds
+	int place = 0;              // which of the pack's [places.*] this is, from 1; 0 = none (places.hpp)
 
 	float day_light[3] = {1, 1, 1};
 	float fog_color[3] = {0.5f, 0.7f, 1};
@@ -52,6 +54,8 @@ struct GameState {
 	float shadow_distance = 0;     // nodes from the centre to the edge
 	float shadow_depth_range = 1;  // nodes between depth 0 and 1
 	int shadow_size = 0;           // texels per side
+	Vec3 shadow_point;             // player space: the light that casts it, if its spread isn't 0
+	float shadow_point_spread = 0;
 
 	// Prisma's overhead map (lighting.cpp): the world from straight above
 	bool overhead_available = false;
@@ -99,7 +103,8 @@ void track_world_camera(const GameState &state);
 // frame without world geometry, from an entity drawn with the sky's view
 // (geometry::object_camera) and the offset followed since the last world
 // frame. False if no entity gave the camera this frame.
-bool sky_camera_position(Vec3 &camera, Vec3 &offset);
+// `sure`: a map block has been drawn since the last time it was lost.
+bool sky_camera_position(Vec3 &camera, Vec3 &offset, bool &sure);
 
 // For frames without world geometry: replaces the camera rotation and
 // projection with the sky's (see geometry::sky_camera) and, if known, the

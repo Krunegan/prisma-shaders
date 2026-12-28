@@ -17,16 +17,17 @@ MyPack/
   game/<shader>/          # Luanti shader extensions or replacements
   include/                # Files shared by this pack
   sounds/                 # Optional audio assets
-  screenshots/            # Up to 5 PNG images of the pack, for the launcher
+  screenshots/            # Up to 15 PNG images of the pack, for the launcher
 ```
 
 The launcher shows a pack's screenshots on its page, and on "Download
 packs" before the pack is downloaded (the first one in the list, all of
 them in the pack's details): PNG files directly in `screenshots/`, in name
-order, at most five. Each is at most 4 MB, between 1280 x 720 and
-3840 x 2160, and between 4:3 and 21:9 in shape. The lists show the middle
-of each, cut to 16:9; the viewer shows it whole. Name the one that best
-shows the pack so that it sorts first.
+order (`2.png` before `10.png`), at most 15 (Prisma up to 1.2.0 shows the
+first five). Each is at most 4 MB, between 1280 x 720 and 3840 x 2160, and
+between 4:3 and 21:9 in shape. The lists show the middle of each, cut to
+16:9; the viewer shows it whole. Name the one that best shows the pack so
+that it sorts first.
 
 Passes run in alphabetical order. Numbered filenames are a common way to make
 the order explicit. In developer mode (see "Validation and debugging"),
@@ -296,6 +297,7 @@ The `prisma` uniform exposes the following fields:
 | `sunDirection`, `moonDirection`, `lightDirection` | `vec3` | Unit vectors in world space. `lightDirection` is towards the one that casts the shadows, as the shadow maps have it: near the sun's or the moon's, never the same to the last decimal, so tell them apart with `dot(lightDirection, sunDirection) > 0.0` |
 | `timeOfDay` | `float` | 0..1, where 0.5 is noon; -1 if unknown |
 | `skyHidden` | `bool` | The game has hidden the sky (another dimension, a realm underground): Luanti draws no sun, moon or stars. `sunAvailable` is then false. See below |
+| `place` | `int` | Which of the pack's `[places.<id>]` the camera is in, as `PLACE_<ID>`; 0 = none. See "Places" |
 | `dayLight`, `fogColor` | `vec3` | Luanti daylight and fog colors |
 | `fogDistance` | `float` | Luanti fog distance in nodes |
 | `fogShading` | `float` | Luanti `fogShadingParameter`: `1 / (1 - fog_start)` |
@@ -307,6 +309,7 @@ The `prisma` uniform exposes the following fields:
 | `shadowBlend` | `float` | Blend weight between shadow directions |
 | `shadowDistance`, `shadowDepthRange` | `float` | Shadow map extent and depth range in nodes |
 | `shadowMapSize` | `vec2` | Shadow map dimensions in texels |
+| `shadowPoint` | `vec4` | The light of the place that casts the shadow map: its player-space position, and `light_spread` in `w`; `w` is 0 when the map is of the sun. See "Places" |
 | `overheadAvailable` | `bool` | Whether the overhead map is available |
 | `overheadMatrix` | `mat4` | Player-space to overhead-map transform |
 | `overheadDistance`, `overheadDepthRange` | `float` | Overhead map extent and depth range in nodes |
@@ -330,8 +333,57 @@ draw there: a pack should leave out its clouds, sun, moon and stars, and can
 take the colour of the place from `fogColor`. It becomes false as soon as
 the sky shows again.
 
+A sky box of six textures without sun or moon (`set_sky` with
+`type = "skybox"`) counts as a hidden sky from its first frame.
+
 `prismaWorldFromLuanti(vec3)` converts Luanti render-space positions (BS
 units relative to `cameraOffset`) to absolute positions in nodes.
+
+### Places
+
+Some games have other dimensions in the same world, under the ground of the
+first. `[places.<id>]` tells Prisma how to know one of them, so that the pack
+can give it a look of its own and leave the rest as it is:
+
+```toml
+[places.the_end]                    # the End of Mineclonia and VoxeLibre
+sky = "mcl_playerplus_end_sky.png"
+y = [-28000, -26870]
+light_at = [0, -26833, 0]
+light_spread = 0.8
+```
+
+| Key | Meaning |
+|---|---|
+| `sky` | Required. The camera is there while the game shows a sky box with this texture on any of its sides, as the game names it |
+| `y` | Heights between which the camera has to be on getting there; any without it. It stays there while the sky box is the same, whatever its height |
+| `light_at` | Absolute position of a light that casts the shadow map there, straight down and around, instead of `hidden_sky_light`. It needs `[shadows]` |
+| `light_spread` | Nodes that the map covers to each side for each node under the light, from 0.05 to 4; 1 by default |
+
+The first place that matches is the one. Passes compare `prisma.place` with
+`PLACE_` and its name in capitals:
+
+```glsl
+#ifdef PRISMA_PLACES
+if (prisma.place == PLACE_THE_END)
+	color = stormySky(direction);
+#endif
+```
+
+With `light_at`, the shadow map is in perspective and `prisma.shadowPoint.w` is
+over 0. `shadowVisibility()` works as with the sun. Code that reads the maps
+itself divides by `w` (`shadowCoord()` does) and has:
+
+```glsl
+vec3 shadowLightDirection(vec3 playerPos); // towards the light, of either kind
+float shadowTexel(vec3 playerPos);         // nodes that a texel of the map covers there
+float shadowPointDepth(float z);           // nodes under the light of a depth of the map
+```
+
+Prisma knows the names of the textures only on Windows, with the official
+Luanti build; elsewhere `place` is always 0. `PRISMA_PLACES` is defined in the
+passes of a Prisma that has places. Older ones ignore the tables, and
+`PLACE_<ID>` is not defined there.
 
 ## Custom lighting
 

@@ -895,6 +895,7 @@ static void draw_state()
 	v3("lightDirection", s->light_dir);
 	row("timeOfDay", "%.4f", s->time_of_day);
 	row("skyHidden", "%s", yes(s->sky_hidden));
+	row("place", "%d", s->place);
 	f3("dayLight", s->day_light);
 	f3("fogColor", s->fog_color);
 	row("fogDistance", "%.1f", s->fog_distance);

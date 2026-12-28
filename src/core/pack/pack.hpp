@@ -123,6 +123,19 @@ struct Setting {
 	std::vector<double> numbers{}; // one for each value of `option`, or none
 };
 
+// [places.<id>]: a place that a game covers with a sky box of its own (another
+// dimension), told by the texture of its sides
+struct Place {
+	std::string id;
+	std::string sky;
+	double low = -1e9, high = 1e9; // heights of the camera on getting there
+	// light_at = [x, y, z]: a light that stands there and casts the shadow map
+	// downwards, over light_spread nodes to each side for each one it goes down
+	bool lit = false;
+	double light[3] = {0, 0, 0};
+	double spread = 1;
+};
+
 struct Pack {
 	std::string name; // folder name
 	std::string title, description, author, version;
@@ -140,6 +153,7 @@ struct Pack {
 	// the pack's own light from this direction (towards it, world axes)
 	bool hidden_sky_light = false;
 	double hidden_sky_dir[3] = {0, 1, 0};
+	std::vector<Place> places;
 	// gbuffer = true: normals and sky light of the scene for the passes
 	bool gbuffer = false;
 	// gbuffer_layers = true: also the colours without light, and glass and

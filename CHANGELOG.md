@@ -25,14 +25,21 @@ version, `api` in `pack.toml`.
 - `[water_mirror]`: the world above the nearest water drawn again as its
   reflection (`waterMirrorAt()` and the rest). It reaches the edges of the
   screen and stays when the camera looks down.
+- `[places.<id>]`: a pack can give another look to one dimension of a game, such
+  as the End of Mineclonia and VoxeLibre. Prisma knows it by its sky box
+  (`prisma.place`), and can cast its shadows from a light that stands
+  somewhere in it (`light_at`, `prisma.shadowPoint`).
 - Textures that cover several nodes (`align_style = "world"` with a `scale`)
   have their relief worked out for each node, and mirrors show them at their size.
 - `width_override` and `height_override` in `[world]`: the size of the grid by
   a second option, besides the profile.
+- Packs can have up to 15 screenshots, shown one by one as they load. Older
+  launchers show the first five.
 - `min_prisma` in `pack.toml`: the oldest Prisma a pack works with. An older one
   says so and does not use the pack.
 - The launcher shows the packs that need a newer Prisma, but does not install
   them or update to them.
+- The launcher opens maximized.
 - The launcher looks for new versions of Prisma and of the downloaded packs
   when it opens, and says when there are any. It can be turned off on Settings
   (`check_updates=0`).
@@ -41,6 +48,10 @@ version, `api` in `pack.toml`.
 
 - On servers, the blocks that a texture pack changes with its `override.txt`
   keep their material, their colour and their texture for the packs.
+- Under a sky box without sun or moon, `skyHidden` is true from the first frame,
+  and packs also draw when only the sky box is in view.
+- With no land in view, the camera keeps its position through a long frame, as
+  when changing the profile.
 - Where several faces of liquids overlap, `gbufferLightTex` tells of the nearest.
 - The G-buffer has the second layer of tiles, as the grass on the sides of
   dirt, and not only what is under it.

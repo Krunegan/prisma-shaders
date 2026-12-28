@@ -460,6 +460,41 @@ static void read_manifest(const fs::path &root, Pack &pack)
 		setting("water_mirror.distance", pack.water_mirror_distance);
 		setting("water_mirror.plants_distance", pack.water_mirror_plants);
 	}
+	for (const std::string &id : ids_in(doc, "places")) {
+		const std::string prefix = "places." + id + ".";
+		const std::string where = "pack.toml, place " + id + ": ";
+		auto numbers = [&](const char *key, size_t count, double *out) {
+			const toml::Value *v = doc.get(prefix + key);
+			if (!v)
+				return false;
+			bool ok = v->type == toml::Value::Array && v->items.size() == count;
+			for (size_t i = 0; ok && i < count; i++)
+				ok = v->items[i].type == toml::Value::Number;
+			if (!ok)
+				pack.errors.push_back(where + key + " must be a list of " + std::to_string(count) + " numbers");
+			for (size_t i = 0; ok && i < count; i++)
+				out[i] = v->items[i].num;
+			return ok;
+		};
+		Place p;
+		p.id = id;
+		p.sky = str(prefix + "sky");
+		double y[2] = {p.low, p.high};
+		numbers("y", 2, y);
+		p.low = y[0];
+		p.high = y[1];
+		p.lit = numbers("light_at", 3, p.light);
+		if (const toml::Value *v = doc.get(prefix + "light_spread"); v && v->type == toml::Value::Number)
+			p.spread = v->num;
+		if (!is_identifier(id))
+			pack.errors.push_back(where + "the name must be a GLSL identifier");
+		else if (p.sky.empty())
+			pack.errors.push_back(where + "missing sky = \"<texture of the sky box>\"");
+		else if (!(p.spread >= 0.05 && p.spread <= 4))
+			pack.errors.push_back(where + "light_spread goes from 0.05 to 4");
+		else
+			pack.places.push_back(std::move(p));
+	}
 	if (const toml::Value *v = doc.get("gbuffer"); v && v->type == toml::Value::Bool)
 		pack.gbuffer = v->boolean;
 	setting("gbuffer_distance", pack.gbuffer_distance);

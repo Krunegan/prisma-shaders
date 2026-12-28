@@ -33,10 +33,13 @@ static bool g_logged_projection = false;
 // moving, not the camera.
 constexpr float CAMERA_OFFSET_STEP = 200.f;
 constexpr double CAMERA_TRACK_SECONDS = 5.0; // longer without a camera: another world, start over
+constexpr unsigned CAMERA_TRACK_FRAMES = 60;  // (but not for one long frame, as when passes compile)
 static bool g_track_known = false;
 static double g_track_time = -100;
+static unsigned long long g_track_frame = 0;
 static Vec3 g_track_render; // last camera in render space, nodes
 static Vec3 g_track_offset; // the offset as followed, nodes
+static bool g_track_sure = false; // it comes from a map block
 
 // Same as Luanti's getWickedTimeOfDay (src/client/sky.cpp): stretches the day
 // so that the night is shorter than half of the cycle.
@@ -152,18 +155,22 @@ void track_world_camera(const GameState &s)
 {
 	g_track_known = true;
 	g_track_time = uptime();
+	g_track_frame = tracker::current_frame();
 	g_track_offset = s.camera_offset;
+	g_track_sure = true;
 	g_track_render = s.camera_pos - s.camera_offset;
 }
 
-bool sky_camera_position(Vec3 &camera, Vec3 &offset)
+bool sky_camera_position(Vec3 &camera, Vec3 &offset, bool &sure)
 {
 	Vec3 render;
 	if (!geometry::object_camera(render))
 		return false;
 	double now = uptime();
-	if (!g_track_known || now - g_track_time > CAMERA_TRACK_SECONDS) {
+	if (!g_track_known || (now - g_track_time > CAMERA_TRACK_SECONDS &&
+			tracker::current_frame() - g_track_frame > CAMERA_TRACK_FRAMES)) {
 		g_track_offset = {};
+		g_track_sure = false;
 	} else {
 		auto follow = [](float now_pos, float before, float &off) {
 			float d = now_pos - before;
@@ -173,6 +180,8 @@ bool sky_camera_position(Vec3 &camera, Vec3 &offset)
 			// A teleport lands anywhere: then the offset is not known
 			if (std::fabs(d - steps * CAMERA_OFFSET_STEP) < 20.f)
 				off -= steps * CAMERA_OFFSET_STEP;
+			else
+				g_track_sure = false;
 		};
 		follow(render.x, g_track_render.x, g_track_offset.x);
 		follow(render.y, g_track_render.y, g_track_offset.y);
@@ -180,9 +189,11 @@ bool sky_camera_position(Vec3 &camera, Vec3 &offset)
 	}
 	g_track_known = true;
 	g_track_time = now;
+	g_track_frame = tracker::current_frame();
 	g_track_render = render;
 	camera = render + g_track_offset;
 	offset = g_track_offset;
+	sure = g_track_sure;
 	return true;
 }
 
@@ -196,7 +207,8 @@ static bool sky_matrices(GameState &s)
 	if (!geometry::sky_camera(wv, wvp) || !apply_sky_camera(s, wv, wvp, nullptr))
 		return false;
 	Vec3 camera, offset;
-	if (sky_camera_position(camera, offset)) {
+	bool sure;
+	if (sky_camera_position(camera, offset, sure)) {
 		s.camera_pos = camera;
 		s.camera_offset = offset;
 	} else {
@@ -250,8 +262,9 @@ bool build_state(GLuint world_program, int width, int height, GameState &s)
 	// far from it, a sky that has not shown for a while was hidden.
 	// Then there is no sun to work out from the last one seen.
 	double sky_age = geometry::sky_age();
-	bool near_clouds = s.camera_pos.y > CLOUD_LAYER_LOW && s.camera_pos.y < CLOUD_LAYER_HIGH;
-	bool sky_gone = sky_age > SKY_GONE_SECONDS || (sky_age < 0 && g_frame > SKY_GONE_FRAMES);
+	bool near_clouds = s.camera_pos.y > CLOUD_LAYER_LOW && s.camera_pos.y < CLOUD_LAYER_HIGH &&
+		!geometry::sky_box_alone();
+	bool sky_gone = sky_age > SKY_GONE_SECONDS || (sky_age < 0 && g_frame > SKY_GONE_FRAMES) || geometry::sky_box_alone();
 	s.sky_hidden = sky_gone && !near_clouds;
 	if (s.sky_hidden != g_logged_hidden) {
 		g_logged_hidden = s.sky_hidden;

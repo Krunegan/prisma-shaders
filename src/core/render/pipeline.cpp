@@ -18,6 +18,7 @@
 #include "core/pack/passglsl.hpp"
 #include "core/pack/pack.hpp"
 #include "core/platform/platform.hpp"
+#include "core/tracking/places.hpp"
 #include "common/util.hpp"
 
 #include <algorithm>
@@ -166,6 +167,7 @@ static bool load_pack()
 	g_buffers_dirty = true;
 	audio::set_pack(g_pack);
 	options::set_pack(g_pack, g_ini);
+	places::set(g_pack.places);
 	gameshaders::set_pack(&g_pack, g_applied);
 	g_passes_dirty = true;
 
@@ -930,7 +932,14 @@ void render(const Scene &scene, const GameState &game_state)
 	// Under a sky the game hides there is no sun; a pack can bring its own
 	// light ([shadows] hidden_sky_light): the shadow maps are drawn
 	// from it and the passes get it as lightDirection
-	if (state.sky_hidden && g_pack.shadows && g_pack.hidden_sky_light) {
+	const pack::Place *place = places::current(state);
+	if (place && place->lit && g_pack.shadows) {
+		request.hidden_light = true;
+		request.point_spread = (float)place->spread;
+		request.point = {(float)place->light[0], (float)place->light[1], (float)place->light[2]};
+		state.light_dir = state.light_body = state.sun_dir = (request.point - state.camera_pos).normalized();
+		state.moon_dir = -state.light_dir;
+	} else if (state.sky_hidden && g_pack.shadows && g_pack.hidden_sky_light) {
 		Vec3 L = Vec3{(float)g_pack.hidden_sky_dir[0], (float)g_pack.hidden_sky_dir[1],
 			(float)g_pack.hidden_sky_dir[2]}.normalized();
 		state.light_dir = state.light_body = state.sun_dir = L;

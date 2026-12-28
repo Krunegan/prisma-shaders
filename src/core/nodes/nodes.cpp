@@ -561,6 +561,12 @@ Place place_of(const Tile &tile)
 	return {};
 }
 
+std::string texture_name(GLuint texture)
+{
+	auto row = g_rows.find(texture);
+	return row == g_rows.end() || row->second.names.empty() ? std::string() : std::string(tile_name(row->second.names[0]));
+}
+
 int spans_of(GLuint texture, int layer)
 {
 	auto row = g_rows.find(texture);

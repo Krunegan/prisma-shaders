@@ -27,6 +27,8 @@ namespace prisma::lighting {
 struct Request {
 	bool shadows = false;
 	bool hidden_light = false; // the sky is hidden and the pack lights it itself (state.light_body)
+	Vec3 point;                // a light that stands there (absolute) casts the map instead, straight down
+	float point_spread = 0;    // nodes to each side for each one down; 0: there is none
 	int resolution = 2048; // texels per side
 	float distance = 64;   // nodes from the camera to the edge of the map
 	bool glass = true;     // blended nodes cast too, where they are half opaque or more

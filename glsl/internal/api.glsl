@@ -3,6 +3,7 @@
 // ---- Prisma API 1 -------------------------------------------------------
 // Units are nodes. Player space = world axes with the origin at the camera.
 // View space is Luanti's: left-handed, +Z forward.
+#define PRISMA_PLACES 1
 struct PrismaState {
 	mat4 viewMatrix;              // player -> view
 	mat4 viewMatrixInverse;
@@ -21,6 +22,7 @@ struct PrismaState {
 	float timeOfDay;              // 0..1 (0.5 = noon), -1 if unknown
 	bool skyHidden;               // the game has hidden the sky (another dimension, a realm
 	                              // underground): no sun, moon or stars; sunAvailable is false
+	int place;                    // PLACE_* of pack.toml's [places.*] that the camera is in; 0 = none
 
 	vec3 dayLight;                // Luanti's day light colour
 	vec3 fogColor;
@@ -41,6 +43,8 @@ struct PrismaState {
 	float shadowDistance;         // nodes from the centre of the map to its edge
 	float shadowDepthRange;       // nodes between depth 0 and depth 1
 	vec2 shadowMapSize;           // texels
+	vec4 shadowPoint;             // a light that stands somewhere casts the map (light_at in [places.*]):
+	                              // xyz = its player-space position, w = light_spread; w = 0: the sun does
 
 	// Prisma's overhead map (pack.toml [overhead]): the world from straight
 	// above; passes read it with overheadHeight(), see docs/shaderpacks.md

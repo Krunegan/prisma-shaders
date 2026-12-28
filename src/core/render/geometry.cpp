@@ -112,6 +112,8 @@ static bool g_sun_this_frame = false, g_moon_this_frame = false;
 static Vec3 g_sun_quad, g_moon_quad;           // centres, this frame
 static Vec3 g_sun_axis, g_moon_axis;           // orbit normals as seen from each quad
 static bool g_have_sky = false;
+static std::vector<GLuint> g_sky_box; // this frame
+static bool g_sky_box_alone = false; // last frame
 static bool g_sky_camera = false; // this frame
 static float g_sky_wv[16], g_sky_wvp[16];
 static GLuint g_sky_fbo = 0;         // where the sky went, with g_sky_camera
@@ -178,6 +180,22 @@ static void check_sky_quad(GLsizei count, GLenum index_type, const void *indices
 		return;
 	Vec3 ex = v[1] - v[0], ey = v[3] - v[0];
 	float lx = ex.length(), ly = ey.length();
+	auto note_camera = [] {
+		if (g_sky_camera)
+			return;
+		GLuint program = tracker::current_program();
+		g_sky_camera = tracker::uniform(program, "uWVMatrix", g_sky_wv, 16) == 16 &&
+			tracker::uniform(program, "uWVPMatrix", g_sky_wvp, 16) == 16;
+		g_sky_fbo = tracker::draw_fbo();
+	};
+	// A side of a sky box: 2.1 wide. Those of Luanti's own sky are 2
+	if (std::fabs(lx - 2.1f) < 0.03f && std::fabs(ly - 2.1f) < 0.03f) {
+		GLuint texture = tracker::bound_texture(0, GL_TEXTURE_2D);
+		if (std::find(g_sky_box.begin(), g_sky_box.end(), texture) == g_sky_box.end())
+			g_sky_box.push_back(texture);
+		note_camera();
+		return;
+	}
 	// A small square facing the camera: the sunrise glow and the sky box
 	// faces are much bigger.
 	if (lx < 1e-4f || ly < 1e-4f || lx > 1.2f || ly > 1.2f || lx / ly < 0.8f || lx / ly > 1.25f)
@@ -185,12 +203,7 @@ static void check_sky_quad(GLsizei count, GLenum index_type, const void *indices
 	if (std::fabs(dot(ex, c)) > 0.05f * lx || std::fabs(dot(ey, c)) > 0.05f * ly)
 		return;
 	Vec3 axis = cross(c, ey).normalized();
-	if (!g_sky_camera) {
-		GLuint program = tracker::current_program();
-		g_sky_camera = tracker::uniform(program, "uWVMatrix", g_sky_wv, 16) == 16 &&
-			tracker::uniform(program, "uWVPMatrix", g_sky_wvp, 16) == 16;
-		g_sky_fbo = tracker::draw_fbo();
-	}
+	note_camera();
 	if (axis.z > 0) {
 		if (!g_sun_this_frame) {
 			g_sun_this_frame = true;
@@ -332,6 +345,21 @@ static void check_object_camera(GLuint program, const float *world_matrix)
 double sky_age()
 {
 	return g_have_sky ? uptime() - g_sky_time : -1.0;
+}
+
+const std::vector<GLuint> &sky_box()
+{
+	return g_sky_box;
+}
+
+bool sky_box_alone()
+{
+	return g_sky_box_alone;
+}
+
+bool scene_drawn()
+{
+	return g_world_started || g_sky_camera;
 }
 
 bool sky(Sky &out)
@@ -656,6 +684,9 @@ void on_frame_end()
 	send_shadow_strength();
 	update_sky();
 	voxels::on_frame_end();
+	if (scene_drawn())
+		g_sky_box_alone = !g_sky_box.empty() && !g_sun_this_frame && !g_moon_this_frame;
+	g_sky_box.clear();
 	g_sun_this_frame = g_moon_this_frame = false;
 
 	if (g_world_started && !g_reported && g_frame > 300) {

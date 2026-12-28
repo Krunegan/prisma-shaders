@@ -19,6 +19,7 @@ static std::vector<double> g_values;
 static std::filesystem::path g_ini;
 static std::string g_section;
 static std::string g_glsl;
+static std::string g_places; // PLACE_* of the pack
 
 static std::string number(double v, bool integer)
 {
@@ -80,13 +81,18 @@ static bool parse_saved(const pack::OptionDef &d, const std::string &text, doubl
 	return true;
 }
 
+static std::string upper(std::string name)
+{
+	std::transform(name.begin(), name.end(), name.begin(), [](char c) { return (char)std::toupper(c); });
+	return name;
+}
+
 static void rebuild_glsl()
 {
 	std::string members, defines;
 	for (size_t i = 0; i < g_defs.size(); i++) {
 		const pack::OptionDef &d = g_defs[i];
-		std::string name = d.id;
-		std::transform(name.begin(), name.end(), name.begin(), [](char c) { return (char)std::toupper(c); });
+		const std::string name = upper(d.id);
 		if (d.type == pack::OptionDef::Choice)
 			for (size_t k = 0; k < d.values.size(); k++) {
 				// e.g. CALIDAD_ALTA 2, to write #if CALIDAD == CALIDAD_ALTA, or
@@ -104,7 +110,7 @@ static void rebuild_glsl()
 			members += std::string("\t") + type + " " + d.id + ";\n";
 		}
 	}
-	g_glsl = "// ---- Pack options ----\n" + defines;
+	g_glsl = g_places + "// ---- Pack options ----\n" + defines;
 	if (!members.empty())
 		g_glsl += "struct PrismaOptions {\n" + members + "};\nuniform PrismaOptions options;\n";
 }
@@ -115,6 +121,9 @@ void set_pack(const pack::Pack &pack, const std::filesystem::path &ini)
 	g_ini = ini;
 	g_section = "options:" + pack.name;
 	g_values.assign(g_defs.size(), 0);
+	g_places.clear();
+	for (size_t i = 0; i < pack.places.size(); i++)
+		g_places += "#define PLACE_" + upper(pack.places[i].id) + " " + std::to_string(i + 1) + "\n";
 	for (size_t i = 0; i < g_defs.size(); i++) {
 		const pack::OptionDef &d = g_defs[i];
 		std::string text = ini::get(g_ini, g_section, d.id);

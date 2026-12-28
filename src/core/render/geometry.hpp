@@ -119,6 +119,14 @@ bool sky(Sky &out);
 // Seconds since Luanti last drew its sun or moon; negative if it never has.
 double sky_age();
 
+// The textures of the sky box that Luanti drew this frame; none if it drew none
+const std::vector<GLuint> &sky_box();
+// It drew one with neither sun nor moon, in the last frame with anything in it
+bool sky_box_alone();
+// Something of the world or the sky was drawn this frame. After a teleport,
+// Luanti draws neither until the land there loads
+bool scene_drawn();
+
 // The camera as the sky saw it this frame (Irrlicht's uWVMatrix and
 // uWVPMatrix of the sun/moon quads), for frames without any world geometry:
 // looking at the open sky, Luanti draws no map block at all.

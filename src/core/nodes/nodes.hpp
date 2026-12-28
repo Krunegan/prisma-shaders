@@ -96,6 +96,7 @@ struct Place {
 };
 Place place_of(const Tile &tile);
 int spans_of(GLuint texture, int layer); // Tile::spans
+std::string texture_name(GLuint texture); // as the game gives it; empty: unknown
 
 // Main thread only, from here on
 void collect();

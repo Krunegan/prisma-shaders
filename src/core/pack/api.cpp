@@ -18,8 +18,8 @@ const char *const SURFACES_GLSL = embedded::surfaces_glsl;
 static const char *const k_names[F_COUNT] = {
 	"viewMatrix", "viewMatrixInverse", "projectionMatrix", "projectionMatrixInverse", "prevViewMatrix",
 	"prevProjectionMatrix", "cameraPosition", "prevCameraPosition", "cameraOffset", "sunAvailable", "sunDirection",
-	"moonDirection", "lightDirection", "timeOfDay", "skyHidden", "dayLight", "fogColor", "fogDistance", "fogShading", "cloudColor", "liquidColor",
-	"nearPlane", "farPlane", "shadowAvailable", "shadowMatrix", "shadowMatrixPrev", "shadowBlend", "shadowDistance", "shadowDepthRange", "shadowMapSize",
+	"moonDirection", "lightDirection", "timeOfDay", "skyHidden", "place", "dayLight", "fogColor", "fogDistance", "fogShading", "cloudColor", "liquidColor",
+	"nearPlane", "farPlane", "shadowAvailable", "shadowMatrix", "shadowMatrixPrev", "shadowBlend", "shadowDistance", "shadowDepthRange", "shadowMapSize", "shadowPoint",
 	"overheadAvailable", "overheadMatrix", "overheadDistance", "overheadDepthRange", "overheadMapSize",
 	"worldAvailable", "worldOrigin", "prevWorldOrigin", "worldSize", "worldAge",
 	"lampShadowCount", "lampShadowPosition", "lampShadowMatrix", "lampShadowRange", "waterMirrorAvailable", "waterMirrorHeight",
@@ -76,6 +76,7 @@ void upload(const Locations &l, const GameState &s)
 	v3(F_lightDirection, s.light_dir);
 	f1(F_timeOfDay, s.time_of_day);
 	i1(F_skyHidden, s.sky_hidden ? 1 : 0);
+	i1(F_place, s.place);
 	v3(F_dayLight, {s.day_light[0], s.day_light[1], s.day_light[2]});
 	v3(F_fogColor, {s.fog_color[0], s.fog_color[1], s.fog_color[2]});
 	f1(F_fogDistance, s.fog_distance);
@@ -93,6 +94,8 @@ void upload(const Locations &l, const GameState &s)
 	f1(F_shadowDistance, s.shadow_distance);
 	f1(F_shadowDepthRange, s.shadow_depth_range);
 	v2(F_shadowMapSize, (float)s.shadow_size, (float)s.shadow_size);
+	if (loc[F_shadowPoint] >= 0)
+		gl::Uniform4f(loc[F_shadowPoint], s.shadow_point.x, s.shadow_point.y, s.shadow_point.z, s.shadow_point_spread);
 	i1(F_overheadAvailable, s.overhead_available ? 1 : 0);
 	m4(F_overheadMatrix, s.overhead_matrix);
 	f1(F_overheadDistance, s.overhead_distance);

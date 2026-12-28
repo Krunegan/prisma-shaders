@@ -10,6 +10,8 @@ version, `api` in `pack.toml`.
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-28
+
 ### Added
 
 - `gbuffer_layers = true`: the colour of each surface as its texture has it,

@@ -14,49 +14,52 @@ version, `api` in `pack.toml`.
 
 ### Added
 
-- `gbuffer_layers = true`: the colour of each surface as its texture has it,
-  without Luanti's light or fog (`gbufferAlbedo()`); and glass and liquids
-  apart (`gbufferGlass()`), with the G-buffer and its depth
-  (`gbufferDepthTex`) telling of what is behind them. For clear water that
-  takes colour with its depth, refraction, or things lit behind glass.
-- `gbuffer_relief`: normals with the relief that the textures suggest
-  (`gbufferReliefNormal()`, `gbufferReliefOpen()`). The joints of bricks,
-  boards and cobbles sink, darker or lighter than the rest.
-- `[lamp_shadows]`: the shadows that players and creatures cast from the lamps
-  of the world grid (`lampShadow()`), each lamp apart.
-- `[water_mirror]`: the world above the nearest water drawn again as its
-  reflection (`waterMirrorAt()` and the rest). It reaches the edges of the
-  screen and stays when the camera looks down.
-- `[places.<id>]`: a pack can give another look to one dimension of a game, such
-  as the End of Mineclonia and VoxeLibre. Prisma knows it by its sky box
-  (`prisma.place`), and can cast its shadows from a light that stands
-  somewhere in it (`light_at`, `prisma.shadowPoint`).
-- Textures that cover several nodes (`align_style = "world"` with a `scale`)
-  have their relief worked out for each node, and mirrors show them at their size.
-- `width_override` and `height_override` in `[world]`: the size of the grid by
-  a second option, besides the profile.
-- Packs can have up to 15 screenshots, shown one by one as they load. Older
-  launchers show the first five.
-- `min_prisma` in `pack.toml`: the oldest Prisma a pack works with. An older one
-  says so and does not use the pack.
-- The launcher shows the packs that need a newer Prisma, but does not install
-  them or update to them.
-- The launcher opens maximized.
-- The launcher looks for new versions of Prisma and of the downloaded packs
-  when it opens, and says when there are any. It can be turned off on Settings
-  (`check_updates=0`).
+- `gbuffer_layers = true`: surface colours straight from the textures, without
+  Luanti's lighting or fog (`gbufferAlbedo()`), and a separate layer for glass
+  and liquids (`gbufferGlass()`). The G-buffer and its depth
+  (`gbufferDepthTex`) then describe what's behind them. Useful for clear water
+  that takes on colour with depth, for refraction, and for lighting what's
+  behind glass.
+- `gbuffer_relief`: normals with relief generated from the textures
+  (`gbufferReliefNormal()`, `gbufferReliefOpen()`). The joints between bricks,
+  boards and cobblestones are recessed, whether they're darker or lighter than
+  the rest.
+- `[lamp_shadows]`: shadows cast by players and mobs from the lamps in the
+  world grid (`lampShadow()`), separately for each lamp.
+- `[water_mirror]`: reflections for the nearest water, made by rendering the
+  world above it a second time (`waterMirrorAt()` and related functions). They
+  reach the edges of the screen and don't disappear when the camera looks down.
+- `[places.<id>]`: packs can give a specific dimension its own look, such as
+  the End in Mineclonia and VoxeLibre. Prisma recognises it by its skybox
+  (`prisma.place`) and can cast shadows from a light at a fixed position
+  (`light_at`, `prisma.shadowPoint`).
+- Textures that span several nodes (`align_style = "world"` with a `scale`) now
+  get their relief per node, and reflections show them at the right size.
+- `width_override` and `height_override` in `[world]`: a second option can set
+  the size of the grid, independently of the profile.
+- Packs can now have up to 15 screenshots, which appear one by one as they
+  load. Older launchers show the first five.
+- `min_prisma` in `pack.toml`: the oldest version of Prisma a pack works with.
+  If the installed version is older, Prisma says so and doesn't load the pack.
+  Prisma 1.2.0 and earlier ignore this setting.
+- The launcher lists packs that need a newer version of Prisma, but doesn't
+  install them or update to them.
+- The launcher now opens maximized.
+- The launcher now checks for new versions of Prisma and of downloaded packs
+  when it opens. This can be turned off in Settings (`check_updates=0`).
 
 ### Fixed
 
-- On servers, the blocks that a texture pack changes with its `override.txt`
-  keep their material, their colour and their texture for the packs.
-- Under a sky box without sun or moon, `skyHidden` is true from the first frame,
-  and packs also draw when only the sky box is in view.
-- With no land in view, the camera keeps its position through a long frame, as
-  when changing the profile.
-- Where several faces of liquids overlap, `gbufferLightTex` tells of the nearest.
-- The G-buffer has the second layer of tiles, as the grass on the sides of
-  dirt, and not only what is under it.
+- On servers, nodes changed by a texture pack's `override.txt` now keep their
+  material, colour and texture.
+- Under a skybox with no sun or moon, `skyHidden` is now true from the first
+  frame, and packs also render when only the skybox is visible.
+- With no terrain in view, the camera position is no longer lost during a long
+  frame, such as when switching profiles.
+- Where several liquid surfaces overlap, `gbufferLightTex` now describes the
+  nearest one.
+- The G-buffer now includes overlay tiles, such as the grass on the sides of
+  dirt, instead of only the tile underneath.
 
 ## [1.2.0] — 2026-12-26
 

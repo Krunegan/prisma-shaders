@@ -10,6 +10,14 @@ version, `api` in `pack.toml`.
 
 ## [Unreleased]
 
+### Changed
+
+- The text in the launcher and the in-game menu has been rewritten in clearer,
+  more natural English.
+- Setting descriptions in the in-game menu are no longer cut off after a couple of
+  lines.
+- The file pickers on Windows no longer show a label in Spanish.
+
 ## [1.3.0] — 2026-12-28
 
 ### Added

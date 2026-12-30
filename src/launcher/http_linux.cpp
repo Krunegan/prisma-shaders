@@ -149,7 +149,7 @@ bool https_get(const std::string &url, const std::vector<std::string> &headers, 
 	if (list)
 		c->slist_free_all(list);
 	if (sink.too_big) {
-		error = "the answer is too big";
+		error = "the response is too large";
 		return false;
 	}
 	if (result != 0) {

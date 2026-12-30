@@ -46,11 +46,11 @@ std::string choose_luanti(const std::string &current)
 	OPENFILENAMEW ofn{};
 	ofn.lStructSize = sizeof(ofn);
 	ofn.hwndOwner = GetActiveWindow();
-	ofn.lpstrFilter = L"Luanti (luanti.exe)\0luanti.exe;minetest.exe\0Programas (*.exe)\0*.exe\0";
+	ofn.lpstrFilter = L"Luanti (luanti.exe)\0luanti.exe;minetest.exe\0Programs (*.exe)\0*.exe\0";
 	ofn.lpstrFile = file;
 	ofn.nMaxFile = MAX_PATH * 4;
 	ofn.lpstrInitialDir = dir.empty() ? nullptr : dir.c_str();
-	ofn.lpstrTitle = L"Choose the game's luanti.exe (bin folder)";
+	ofn.lpstrTitle = L"Select luanti.exe (in Luanti's bin folder)";
 	ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	return GetOpenFileNameW(&ofn) ? to_utf8(fs::path(file)) : std::string();
 }
@@ -64,7 +64,7 @@ std::string choose_folder(const std::string &current)
 	DWORD options = 0;
 	dlg->GetOptions(&options);
 	dlg->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-	dlg->SetTitle(L"Choose the shader packs folder");
+	dlg->SetTitle(L"Select the shader packs folder");
 	IShellItem *start = nullptr;
 	std::wstring dir = utf8_path(current).wstring();
 	if (!dir.empty() && SUCCEEDED(SHCreateItemFromParsingName(dir.c_str(), nullptr, IID_PPV_ARGS(&start)))) {
@@ -224,7 +224,7 @@ WindowResult run_window(const fs::path &prisma_dir, const fs::path &ini, Config 
 
 	HDC dc = GetDC(wnd);
 	if (!create_gl(dc)) {
-		MessageBoxW(nullptr, L"Could not open the configuration window (OpenGL).", L"Prisma", MB_ICONERROR);
+		MessageBoxW(nullptr, L"Couldn't open the settings window (OpenGL error).", L"Prisma", MB_ICONERROR);
 		DestroyWindow(wnd);
 		return WindowResult::Quit;
 	}

@@ -20,7 +20,7 @@ FILESUBTYPE 0
 BEGIN
 	BLOCK "StringFileInfo"
 	BEGIN
-		BLOCK "0C0A04B0"
+		BLOCK "040904B0"
 		BEGIN
 			VALUE "FileDescription", "Prisma - shader loader for Luanti"
 			VALUE "FileVersion", PRISMA_VERSION
@@ -31,6 +31,6 @@ BEGIN
 	END
 	BLOCK "VarFileInfo"
 	BEGIN
-		VALUE "Translation", 0x0C0A, 1200
+		VALUE "Translation", 0x0409, 1200
 	END
 END

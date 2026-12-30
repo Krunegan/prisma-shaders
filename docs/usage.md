@@ -52,16 +52,15 @@ updates and removes only the packs it downloaded.
 When its window opens, the launcher looks on GitHub for new versions of
 Prisma and of the downloaded packs. With a new Prisma, **Update Prisma**
 appears on the left and opens the page to download it; Prisma does not
-replace itself. **Download packs** says how many packs have an update. Turn
-this off on **Settings**, with **Look for updates of Prisma and of the
-packs**.
+replace itself. **Download packs** says how many packs have an update. To
+turn this off, use **Check for Prisma and pack updates** on **Settings**.
 
 ## Playing
 
 Choose a pack in the list on the left and press **Play**. The pack page
-shows the Luanti settings the pack sets, if any; **Apply the Luanti
-settings the pack asks for** can be turned off there. Luanti then opens with
-the player's own settings, and the pack may look different or run slower.
+shows the Luanti settings the pack sets, if any. With **Use the pack's
+Luanti settings** turned off there, Luanti opens with the player's own
+settings, and the pack may look different or run slower.
 
 In the game:
 
@@ -74,9 +73,9 @@ Both keys can be changed on **Settings**. The menu shows the pack's options
 by group; changes apply at once and are saved for the next game. **Pack and
 keys** chooses another pack, and **Errors** lists what went wrong.
 
-With **Show this window** turned off on **Settings**, Prisma starts the
-game directly. To see the window again, open Prisma with `--configure`, or
-on Windows hold Shift while opening it.
+With **Show this window on startup** turned off on **Settings**, Prisma goes
+straight to the game. To see the window again, open Prisma with
+`--configure`, or on Windows hold Shift while opening it.
 
 ## Settings file
 
@@ -131,7 +130,7 @@ On Windows the programs are `prisma.exe` and `prisma_check.exe`.
 - **The launcher warns about the Luanti version.** Prisma supports 5.17.0
   only; another version may work partly or not at all.
 - **Download packs cannot reach the repository.** Check the internet
-  connection and press **Check again**. The launcher writes to
+  connection and press **Refresh**. The launcher writes to
   `logs/launcher.log`.
 - **The game does not start with Prisma on Windows.** Some antivirus
   programs block loading `prisma_core.dll` into another program; the

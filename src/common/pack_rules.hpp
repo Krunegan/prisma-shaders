@@ -81,12 +81,12 @@ inline std::string check_api(const toml::Value *api)
 {
 	const std::string current = std::to_string(PRISMA_API_VERSION);
 	if (!api)
-		return "missing api = " + current + " (the Prisma API version the pack is written for)";
+		return "missing api = " + current + " (the version of the Prisma API the pack was written for)";
 	if (api->type != toml::Value::Number || api->num < 1 || api->num != (double)(int)api->num)
 		return "api must be a whole number (the Prisma API version, " + current + " in this one)";
 	if ((int)api->num > PRISMA_API_VERSION)
-		return "api = " + std::to_string((int)api->num) + ": the pack needs a newer Prisma (this one has API " +
-			current + "). Update Prisma.";
+		return "api = " + std::to_string((int)api->num) + ": this pack needs a newer version of Prisma (yours supports API " +
+			current + ")";
 	return {};
 }
 
@@ -99,7 +99,7 @@ inline std::string check_min_prisma(const toml::Value *min)
 	if (min->type != toml::Value::String || !versions::parse(min->str, numbers))
 		return "min_prisma must be a version in quotes, e.g. min_prisma = \"1.3.0\"";
 	if (!versions::meets(min->str))
-		return "the pack needs Prisma " + min->str + " or newer, and this is " PRISMA_VERSION ". Update Prisma.";
+		return "this pack requires Prisma " + min->str + " or newer (you have " PRISMA_VERSION ")";
 	return {};
 }
 
@@ -116,7 +116,7 @@ inline std::string check_luanti_setting(std::string_view name, const toml::Value
 		return {};
 	}
 	return "[luanti] " + std::string(name) +
-		" is not allowed: a pack may only change Luanti's rendering settings (see docs/shaderpacks.md)";
+		" isn't allowed. Packs can only change Luanti's rendering settings (see docs/shaderpacks.md)";
 }
 
 } // namespace prisma::pack

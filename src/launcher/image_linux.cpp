@@ -66,13 +66,13 @@ bool decode_png(const std::string &bytes, Image &image, std::string &error)
 	PngImage img = {};
 	img.version = k_png_image_version;
 	if (!png->begin_read_from_memory(&img, bytes.data(), bytes.size())) {
-		error = "this PNG could not be read";
+		error = "this PNG couldn't be read";
 		return false;
 	}
 	if (img.width == 0 || img.height == 0 || img.width > (std::uint32_t)k_max_image_side ||
 		img.height > (std::uint32_t)k_max_image_side) {
 		png->free_image(&img);
-		error = "the image is bigger than " + std::to_string(k_max_image_side) + " pixels on a side";
+		error = "the image is larger than " + std::to_string(k_max_image_side) + " pixels on one side";
 		return false;
 	}
 	img.format = k_png_format_rgba;
@@ -82,7 +82,7 @@ bool decode_png(const std::string &bytes, Image &image, std::string &error)
 	if (!png->finish_read(&img, nullptr, image.rgba.data(), (std::int32_t)(img.width * 4), nullptr)) {
 		png->free_image(&img);
 		image = Image();
-		error = "this PNG could not be read";
+		error = "this PNG couldn't be read";
 		return false;
 	}
 	return true;

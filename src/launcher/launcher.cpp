@@ -211,7 +211,7 @@ std::string version_warning(const std::string &version)
 {
 	if (version.empty() || version == PRISMA_LUANTI_VERSION)
 		return "";
-	return "Prisma supports Luanti " PRISMA_LUANTI_VERSION " only; this is Luanti " + version +
+	return "Prisma only supports Luanti " PRISMA_LUANTI_VERSION ", and this is " + version +
 		". Shaders may look wrong or fail to load.";
 }
 

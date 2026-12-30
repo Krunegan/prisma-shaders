@@ -82,7 +82,7 @@ std::string choose_luanti(const std::string &current)
 {
 	std::string out;
 	if (have("zenity")) {
-		std::vector<std::string> argv = {"zenity", "--file-selection", "--title=Choose the Luanti executable"};
+		std::vector<std::string> argv = {"zenity", "--file-selection", "--title=Select the Luanti executable"};
 		if (!current.empty())
 			argv.push_back("--filename=" + current);
 		return run(argv, out) ? out : "";
@@ -97,7 +97,7 @@ std::string choose_folder(const std::string &current)
 {
 	std::string out;
 	if (have("zenity"))
-		return run({"zenity", "--file-selection", "--directory", "--title=Choose the shader packs folder",
+		return run({"zenity", "--file-selection", "--directory", "--title=Select the shader packs folder",
 				   "--filename=" + current + "/"}, out) ? out : "";
 	if (have("kdialog"))
 		return run({"kdialog", "--getexistingdirectory", current}, out) ? out : "";

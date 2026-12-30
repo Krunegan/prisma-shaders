@@ -47,16 +47,16 @@ bool decode_png(const std::string &bytes, Image &image, std::string &error)
 			FAILED(decoder->GetFrame(0, &frame)) ||
 			FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppRGBA, frame.p, &rgba)) ||
 			FAILED(rgba->GetSize(&w, &h))) {
-			error = "this PNG could not be read";
+			error = "this PNG couldn't be read";
 		} else if (w == 0 || h == 0 || w > (UINT)k_max_image_side || h > (UINT)k_max_image_side) {
-			error = "the image is bigger than " + std::to_string(k_max_image_side) + " pixels on a side";
+			error = "the image is larger than " + std::to_string(k_max_image_side) + " pixels on one side";
 		} else {
 			image.width = (int)w;
 			image.height = (int)h;
 			image.rgba.resize((size_t)w * h * 4);
 			ok = SUCCEEDED(rgba->CopyPixels(nullptr, w * 4, (UINT)image.rgba.size(), image.rgba.data()));
 			if (!ok) {
-				error = "this PNG could not be read";
+				error = "this PNG couldn't be read";
 				image = Image();
 			}
 		}

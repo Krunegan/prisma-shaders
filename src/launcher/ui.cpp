@@ -320,7 +320,7 @@ static bool fetch_checked(const downloads::Source &source, const std::string &pa
 	if (!source.fetch(path, bytes, error))
 		return false;
 	if (bytes.size() != f.size || sha256(bytes) != f.sha256) {
-		error = f.path + " is not what the index says";
+		error = f.path + " doesn't match the index";
 		bytes.clear();
 		return false;
 	}
@@ -407,14 +407,14 @@ void Ui::local_screenshots(const std::string &folder)
 	load_shots(shots_, key, files.size(), Make::Both, [files](size_t i, std::string &bytes, std::string &error) {
 		std::ifstream in(files[i], std::ios::binary);
 		if (!in) {
-			error = "cannot read " + to_utf8(files[i].filename());
+			error = "couldn't read " + to_utf8(files[i].filename());
 			return false;
 		}
 		std::stringstream s;
 		s << in.rdbuf();
 		bytes = s.str();
 		if (bytes.size() > downloads::k_max_screenshot_bytes) {
-			error = to_utf8(files[i].filename()) + " is too big";
+			error = to_utf8(files[i].filename()) + " is too large";
 			return false;
 		}
 		return true;
@@ -490,7 +490,7 @@ bool Ui::draw_cover(const std::string &key, float w, float h)
 	if (set && !set->shots.empty() && set->shots[0].thumb_tex) {
 		dl->AddImage(texture_ref(set->shots[0].thumb_tex), p, ImVec2(p.x + w, p.y + h)); // both 16:9
 	} else {
-		const char *text = key.empty() ? "No screenshots" : (set && set->uploaded ? "Not shown" : "Loading…");
+		const char *text = key.empty() ? "No screenshots" : (set && set->uploaded ? "Unavailable" : "Loading…");
 		ImVec2 ts = ui::label_size(text, 0.66f, false);
 		ui::draw_label(dl, ImVec2(p.x + (w - ts.x) * 0.5f, p.y + (h - ts.y) * 0.5f), text, col::muted, 0.66f, false);
 	}
@@ -530,7 +530,7 @@ void Ui::draw_screenshots(const std::string &key, const std::string &folder)
 	if (!set->uploaded)
 		ui::label("Loading screenshots…", col::muted, 0.7f);
 	else if (!set->error.empty())
-		hint("A screenshot could not be shown: " + set->error, &k_error_text);
+		hint("Couldn't load a screenshot: " + set->error, &k_error_text);
 }
 
 void Ui::draw_screenshot_viewer()
@@ -548,7 +548,7 @@ void Ui::draw_screenshot_viewer()
 	const size_t at = local ? viewing_index_ : 0;
 	const Shot *full = from && at < from->shots.size() && from->shots[at].large_tex ? &from->shots[at] : nullptr;
 	const bool loading = !full && !(from && from->uploaded);
-	const std::string failed = full || loading ? "" : from->error.empty() ? "it could not be read" : from->error;
+	const std::string failed = full || loading ? "" : from->error.empty() ? "the file couldn't be read" : from->error;
 
 	if (!ImGui::IsPopupOpen("Screenshot"))
 		ImGui::OpenPopup("Screenshot");
@@ -573,7 +573,7 @@ void Ui::draw_screenshot_viewer()
 			if (gallery->shots[viewing_index_].thumb_tex)
 				dl->AddImage(texture_ref(gallery->shots[viewing_index_].thumb_tex), p, q, ImVec2(0, 0), ImVec2(1, 1),
 					IM_COL32(255, 255, 255, 110));
-			const std::string text = loading ? "Loading…" : "Not shown: " + failed;
+			const std::string text = loading ? "Loading…" : "Couldn't load it: " + failed;
 			ImVec2 ts = ui::label_size(text, 0.8f, true);
 			ui::draw_label(dl, ImVec2(p.x + (size.x - ts.x) * 0.5f, p.y + (size.y - ts.y) * 0.5f), text,
 				loading ? col::text : col::error, 0.8f, true);
@@ -659,7 +659,7 @@ void Ui::start_download(bool install, const std::string &folder)
 		job->error.clear();
 		job->done.clear();
 		job->bytes = job->total = 0;
-		job->doing = install ? "Downloading " + folder + "…" : "Reading the list of packs…";
+		job->doing = install ? "Downloading " + folder + "…" : "Loading the pack list…";
 	}
 	std::string local = ini::get(ini_, "debug", "packs_source");
 	fs::path packs = listed_folder_;
@@ -703,8 +703,8 @@ void Ui::start_download(bool install, const std::string &folder)
 				job->total = total;
 			}, error);
 		std::lock_guard<std::mutex> guard(job->lock);
-		job->error = ok ? "" : (pack.folder.empty() ? folder + " is no longer in the list" : error);
-		job->done = ok ? pack.name + " " + pack.version + " is installed." : "";
+		job->error = ok ? "" : (pack.folder.empty() ? folder + " is no longer available" : error);
+		job->done = ok ? pack.name + " " + pack.version + " has been installed." : "";
 		job->folder_changed = true;
 		job->busy = false;
 	}).detach();
@@ -857,7 +857,7 @@ void Ui::draw_sidebar()
 	ImGui::BeginChild("packs", ImVec2(0, -bottom_h), 0, ImGuiWindowFlags_NoBackground);
 	if (packs_.empty()) {
 		ImGui::Indent(S(14));
-		hint("There are no packs in the packs folder.");
+		hint("No packs installed yet.");
 		ImGui::Unindent(S(14));
 	}
 	int n = 1;
@@ -897,10 +897,10 @@ void Ui::draw_pack_page()
 	if (!pack) {
 		page_title("Choose a pack");
 		if (packs_.empty())
-			hint("There is no pack in " + to_utf8(listed_folder_) +
-				". Change the packs folder in Settings, or put one there.");
+			hint("No packs found in " + to_utf8(listed_folder_) +
+				". Install one from Download packs, or choose another folder in Settings.");
 		else
-			hint("The pack \"" + config_.pack + "\" is not in the packs folder: choose another one in the list.");
+			hint("The pack \"" + config_.pack + "\" is no longer in your packs folder. Choose another one from the list.");
 		return;
 	}
 
@@ -945,18 +945,18 @@ void Ui::draw_pack_page()
 	ui::section("Luanti settings");
 	if (!pack->error.empty()) {
 		// read_pack() applies nothing of a pack it rejects
-		hint("None: Prisma won't use this pack until the error above is fixed.");
+		hint("Prisma can't use this pack until the error above is fixed.");
 		return;
 	}
 	if (pack->luanti.empty()) {
-		hint("This pack works with your Luanti settings as they are.");
+		hint("This pack doesn't change any Luanti settings.");
 		return;
 	}
-	toggle_row("##apply", "Apply the Luanti settings the pack asks for", config_.apply_luanti_settings);
+	toggle_row("##apply", "Use the pack's Luanti settings", config_.apply_luanti_settings);
 	hint(config_.apply_luanti_settings ?
-			"Luanti opens with a copy of your minetest.conf that has them: your file does not change, and whatever "
-			"you change while playing (keys, volume...) is saved to it when the game closes." :
-			"Luanti will use your own settings even if the pack asks for others: it may look different or run slower.");
+			"These settings are added to a copy of your minetest.conf, so your own file keeps its values. Anything you "
+			"change while playing, such as keys or volume, is saved to your file when you close the game." :
+			"Luanti will use your own settings instead. The pack may look different or run slower.");
 	ImGui::Dummy(ImVec2(0, S(4)));
 
 	if (!config_.apply_luanti_settings)
@@ -1009,12 +1009,12 @@ void Ui::draw_downloads_page()
 
 	// What this is, and on the right the button to read the list again
 	float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-	const char *again = "Check again";
+	const char *again = "Refresh";
 	float again_w = button_w(again);
 	float top = ImGui::GetCursorPosY();
 	ImGui::PushTextWrapPos(right - again_w - S(16));
-	ImGui::TextWrapped("Packs reviewed for Prisma, from %s. They are installed in your packs folder; the ones "
-					   "downloaded here can be updated and removed here.", downloads::k_repository);
+	ImGui::TextWrapped("Reviewed packs for Prisma, from the %s repository. They're installed in your packs folder, "
+					   "and you can update or remove them here at any time.", downloads::k_repository);
 	ImGui::PopTextWrapPos();
 	float after = ImGui::GetCursorPosY();
 	ImGui::SetCursorPos(ImVec2(right - again_w, top));
@@ -1040,12 +1040,12 @@ void Ui::draw_downloads_page()
 	ImGui::Dummy(ImVec2(0, S(10)));
 
 	if (!have_index) {
-		if (!busy && error.starts_with("could not reach"))
+		if (!busy && error.starts_with("couldn't reach"))
 			hint("Check your internet connection and try again.");
 		return;
 	}
 	if (list.empty())
-		hint("There are no packs to download yet.");
+		hint("There are no packs available yet.");
 
 	// One pack in full, or the list: a picture, a few lines and the buttons each
 	const downloads::RemotePack *shown = nullptr;
@@ -1121,7 +1121,7 @@ void Ui::draw_downloads_page()
 		ImGui::Dummy(ImVec2(0, S(10)));
 	}
 	if (!rejected.empty()) {
-		ui::section("Left out");
+		ui::section("Skipped packs");
 		for (const std::string &r : rejected)
 			hint(r);
 	}
@@ -1166,7 +1166,7 @@ void Ui::draw_pack_actions(const downloads::RemotePack &p, bool busy, bool with_
 {
 	const Installed &state = installed_[p.folder];
 	const bool fits = p.fits();
-	const std::string needs = "needs Prisma " + p.min_prisma;
+	const std::string needs = "requires Prisma " + p.min_prisma;
 	// On the same line when it fits, else below
 	auto tail = [](const std::string &text, ImU32 color) {
 		// The label is drawn in capitals at 0.72 of the font: a generous estimate of its width
@@ -1198,8 +1198,8 @@ void Ui::draw_pack_actions(const downloads::RemotePack &p, bool busy, bool with_
 		if (!fits)
 			tail(needs, col::accent);
 	} else if (!state.downloaded) {
-		hint("Your packs folder already has a pack called " + p.folder + " that was not downloaded here: "
-			 "Prisma leaves it alone.", &k_accent_text);
+		hint("You already have a pack called " + p.folder + " that wasn't installed from here, "
+			 "so Prisma won't change it.", &k_accent_text);
 		details();
 	} else {
 		bool newer = state.version != p.version;
@@ -1208,7 +1208,7 @@ void Ui::draw_pack_actions(const downloads::RemotePack &p, bool busy, bool with_
 				start_download(true, p.folder);
 			ImGui::SameLine();
 		}
-		if (ui::button("Use it")) {
+		if (ui::button("Use")) {
 			config_.pack = p.folder;
 			page_ = Page::Pack;
 		}
@@ -1250,7 +1250,7 @@ void Ui::draw_remove_dialog()
 		}
 		ui::label("Remove " + name + "?", col::text, 0.92f, true);
 		ImGui::Dummy(ImVec2(0, S(2)));
-		ImGui::TextDisabled("Its folder is deleted from your packs folder. You can download it again.");
+		ImGui::TextDisabled("It will be deleted from your packs folder. You can download it again at any time.");
 		ImGui::Dummy(ImVec2(0, S(8)));
 		const ImVec2 size(S(130), std::round(ImGui::GetFrameHeight() * 1.1f));
 		bool close = false;
@@ -1260,7 +1260,7 @@ void Ui::draw_remove_dialog()
 			{
 				std::lock_guard<std::mutex> guard(job_->lock);
 				job_->error = ok ? "" : error;
-				job_->done = ok ? removing_ + " was removed." : "";
+				job_->done = ok ? removing_ + " has been removed." : "";
 			}
 			refresh_packs();
 			close = true;
@@ -1298,12 +1298,12 @@ void Ui::draw_settings_page()
 	ui::section("Luanti");
 #ifdef _WIN32
 	const char *exe_label = "luanti.exe";
-	const char *exe_placeholder = "The bin folder of your Luanti";
-	const char *missing = "Choose your Luanti's luanti.exe: it is in its bin folder.";
+	const char *exe_placeholder = "Path to luanti.exe";
+	const char *missing = "Select luanti.exe. It's in the bin folder of your Luanti installation.";
 #else
 	const char *exe_label = "Executable";
 	const char *exe_placeholder = "For example, /usr/games/luanti";
-	const char *missing = "Choose the Luanti executable (or find it in the PATH with Browse).";
+	const char *missing = "Select the Luanti executable. Browse can also find it in your PATH.";
 #endif
 	label(exe_label);
 	const char *browse = "Browse…";
@@ -1318,7 +1318,7 @@ void Ui::draw_settings_page()
 	if (config_.luanti.empty()) {
 		under(missing, &k_accent_text);
 	} else if (!is_executable(config_.luanti)) {
-		under("That file was not found.", &k_error_text);
+		under("File not found.", &k_error_text);
 	} else {
 		const std::string &v = luanti_version();
 		std::string warning = version_warning(v);
@@ -1330,7 +1330,7 @@ void Ui::draw_settings_page()
 
 	label("Arguments");
 	input("##args", config_.arguments, -1, "None");
-	under("Optional. For example, --go --worldname world1 opens that world directly.");
+	under("Optional. For example, --go --worldname world1 loads that world straight away.");
 
 	// ---- packs
 	ImGui::Dummy(ImVec2(0, S(10)));
@@ -1352,26 +1352,26 @@ void Ui::draw_settings_page()
 	ImGui::SameLine();
 	if (ui::button(open, ImVec2(button_w(open), 0)) && platform_.open_folder)
 		platform_.open_folder(config_.packs_folder(prisma_dir_));
-	under(config_.packs_dir.empty() ? "Empty: the shaderpacks folder next to Prisma." :
-		std::to_string(packs_.size()) + " pack(s) in that folder.");
+	under(config_.packs_dir.empty() ? "Leave this empty to use the shaderpacks folder next to Prisma." :
+		packs_.size() == 1 ? "1 pack found." : std::to_string(packs_.size()) + " packs found.");
 
 	// ---- keys
 	ImGui::Dummy(ImVec2(0, S(10)));
-	ui::section("Keys in the game");
-	label("Open Prisma's menu");
+	ui::section("In-game keys");
+	label("Prisma menu");
 	key_button("##menu", 1, config_.menu_key);
-	label("Turn on or off");
+	label("Toggle shaders");
 	key_button("##toggle", 2, config_.toggle_key);
 	if (capturing_) {
-		under("Press the key you want to use. Esc cancels.", &k_accent_text);
+		under("Press the new key, or Esc to cancel.", &k_accent_text);
 	} else {
-		under("Click a button and press the new key. Valid: F1–F12, letters, numbers, Home, End, Insert, "
-			  "Delete, Page Up, Page Down, Pause, Scroll Lock and Print Screen.");
+		under("To change a key, click its button and press the new one. You can use F1–F12, letters, numbers, Home, End, "
+			  "Insert, Delete, Page Up, Page Down, Pause, Scroll Lock or Print Screen.");
 		if (config_.menu_key == config_.toggle_key)
-			under("Both are the same key: choose a different one for one of them.", &k_error_text);
+			under("Both actions use the same key. Change one of them.", &k_error_text);
 		for (const std::string *k : {&config_.menu_key, &config_.toggle_key})
 			if (key_used_by_luanti(*k)) {
-				under("Luanti also uses " + *k + ": inside the game Prisma keeps it (it does not reach the chat either).",
+				under("Luanti also uses " + *k + ". While you're playing, only Prisma will respond to it, even in chat.",
 					&k_accent_text);
 				break;
 			}
@@ -1379,18 +1379,18 @@ void Ui::draw_settings_page()
 
 	// ---- on startup
 	ImGui::Dummy(ImVec2(0, S(10)));
-	ui::section("When Prisma opens");
-	toggle_row("##show", "Show this window", config_.show_window);
+	ui::section("Startup");
+	toggle_row("##show", "Show this window on startup", config_.show_window);
 #ifdef _WIN32
-	hint(config_.show_window ? "If you turn it off, Prisma will open the game directly." :
-							   "Prisma will open the game directly. To show it again, hold Shift while "
-							   "opening Prisma.");
+	hint(config_.show_window ? "Turn this off to go straight to the game." :
+							   "Prisma will go straight to the game. To see this window again, hold Shift "
+							   "while opening Prisma.");
 #else
-	hint(config_.show_window ? "If you turn it off, Prisma will open the game directly." :
-							   "Prisma will open the game directly. To show it again: prisma --configure");
+	hint(config_.show_window ? "Turn this off to go straight to the game." :
+							   "Prisma will go straight to the game. To see this window again, run prisma --configure");
 #endif
 	ImGui::Dummy(ImVec2(0, S(4)));
-	if (toggle_row("##updates", "Look for updates of Prisma and of the packs", config_.check_updates) && config_.check_updates)
+	if (toggle_row("##updates", "Check for Prisma and pack updates", config_.check_updates) && config_.check_updates)
 		look_for_updates();
 	bool looking;
 	std::string latest, look_error;
@@ -1401,17 +1401,17 @@ void Ui::draw_settings_page()
 		look_error = job_->look_error;
 	}
 	if (looking) {
-		hint("Looking for updates…", &k_accent_text);
+		hint("Checking for updates…", &k_accent_text);
 	} else if (versions::newer(latest)) {
-		hint("Prisma " + latest + " is out. This is " PRISMA_VERSION ".", &k_accent_text);
-		if (ui::button("Open its page") && platform_.open_url)
+		hint("Prisma " + latest + " is available. You have " PRISMA_VERSION ".", &k_accent_text);
+		if (ui::button("View release") && platform_.open_url)
 			platform_.open_url(downloads::k_releases_page);
 	} else if (!look_error.empty()) {
 		hint(look_error, &k_error_text);
 	} else if (!latest.empty()) {
 		hint("Prisma " PRISMA_VERSION " is up to date.", &k_ok_text);
 	} else {
-		hint("When this window opens, Prisma reads on GitHub which versions are out.");
+		hint("Prisma checks GitHub for new versions when this window opens.");
 	}
 }
 
@@ -1493,11 +1493,11 @@ void Ui::draw_footer()
 	if (!message_.empty())
 		status = message_;
 	else if (ok && !supported)
-		status = "Luanti " + luanti_version() + ": not supported (" PRISMA_LUANTI_VERSION " is)";
+		status = "Luanti " + luanti_version() + " isn't supported. Use " PRISMA_LUANTI_VERSION;
 	else if (ok)
 		status = luanti_version().empty() ? "Luanti ready" : "Luanti " + luanti_version();
 	else
-		status = config_.luanti.empty() ? "Choose where Luanti is" : "Luanti not found";
+		status = config_.luanti.empty() ? "Luanti not set up" : "Luanti not found";
 	ImVec2 pos = ImGui::GetCursorScreenPos();
 	float cy = std::round(wmin.y + h * 0.5f);
 	float sq = std::round(S(4));
@@ -1508,7 +1508,7 @@ void Ui::draw_footer()
 	if (!ok) {
 		ImGui::SameLine(0, S(12));
 		ImGui::SetCursorPosY(std::round((h - ImGui::GetFrameHeight()) * 0.5f));
-		if (ui::button("Choose…"))
+		if (ui::button("Locate…"))
 			page_ = Page::Settings;
 	}
 
@@ -1532,7 +1532,7 @@ void Ui::draw_footer()
 		play();
 	ImGui::EndDisabled();
 	if (!ok)
-		ImGui::SetItemTooltip("First, choose where Luanti is");
+		ImGui::SetItemTooltip("Select your Luanti executable first");
 
 	ImGui::EndChild();
 	ImGui::PopStyleColor();
@@ -1554,7 +1554,7 @@ void Ui::draw_close_dialog()
 		ui::corner_marks(ImGui::GetWindowDrawList(), wmin, wmax, col::accent, S(10));
 		ui::label("Save changes?", col::text, 0.92f, true);
 		ImGui::Dummy(ImVec2(0, S(2)));
-		ImGui::TextDisabled("You changed the settings and did not save them.");
+		ImGui::TextDisabled("You have unsaved changes.");
 		ImGui::Dummy(ImVec2(0, S(8)));
 		const ImVec2 size(S(130), std::round(ImGui::GetFrameHeight() * 1.1f));
 		if (ui::primary_button("Save", size)) {

@@ -510,8 +510,13 @@ static void key_chip(const std::string &name)
 static void draw_options_page(const std::string &group)
 {
 	const auto &defs = options::defs();
-	// Name, two lines of description and the default value
-	const float help_h = ImGui::GetTextLineHeightWithSpacing() * 4 + 16;
+	// Name, the longest description of the group (two lines at least) and the default value
+	const float line_h = ImGui::GetTextLineHeightWithSpacing(), room = ImGui::GetContentRegionAvail().x;
+	float text_h = line_h * 2;
+	for (const auto &d : defs)
+		if ((d.group.empty() ? "General" : d.group) == group)
+			text_h = std::max(text_h, ImGui::CalcTextSize(d.description.c_str(), nullptr, false, room).y);
+	const float help_h = std::min(line_h * 2 + text_h + 24, ImGui::GetContentRegionAvail().y * 0.5f);
 	const float footer_h = ImGui::GetFrameHeightWithSpacing() + 4;
 
 	ImGui::BeginChild("opts", ImVec2(0, -(help_h + footer_h + 8)));
@@ -544,15 +549,15 @@ static void draw_options_page(const std::string &group)
 			ImGui::TextUnformatted(d.description.c_str());
 			ImGui::PopStyleColor();
 		}
-		std::string meta = "Default " + format_value(d, d.def) + "  ·  right-click resets";
+		std::string meta = "Default " + format_value(d, d.def) + "  ·  right-click to reset";
 		if (d.define)
 			meta += "  ·  recompiles the pack";
 		ui::label(meta, col::line_strong, 0.7f);
 	} else {
 		ImGui::PushStyleColor(ImGuiCol_Text, col::muted);
-		ImGui::TextUnformatted("Hover over a setting to see what it does. The arrows and the wheel move it step by step; "
-			"right-click returns it to its default value, marked by the tick under the bar. An amber square marks what "
-			"you have changed.");
+		ImGui::TextUnformatted("Hover over a setting to see what it does. Use the arrows or the mouse wheel to adjust it in small "
+			"steps, and right-click to restore the default, marked by the tick under the bar. An amber square marks "
+			"settings you've changed.");
 		ImGui::PopStyleColor();
 	}
 	ImGui::PopTextWrapPos();
@@ -620,7 +625,7 @@ static void draw_pack_page(const pack::Pack &pack)
 	const GameState *state = frame::last_state();
 	for (const std::string &need : pack.needs)
 		if (need == "shadows" && state && !state->luanti_shadows)
-			ImGui::TextColored(k_accent_text, "This pack needs Luanti's dynamic shadows (in Luanti's settings: Shadows).");
+			ImGui::TextColored(k_accent_text, "This pack needs dynamic shadows (Luanti's settings, under Shadows).");
 
 	ImGui::Dummy(ImVec2(0, 6));
 	if (ui::button("Open pack folder"))
@@ -646,9 +651,9 @@ static void draw_pack_page(const pack::Pack &pack)
 			key_chip(extra);
 		}
 	};
-	key_row("Open and close this menu", input::menu_key_name(), "Esc");
+	key_row("Open or close this menu", input::menu_key_name(), "Esc");
 	key_row("Turn the pack on or off", input::toggle_key_name(), nullptr);
-	ImGui::TextDisabled("They are changed in the prisma.exe window, before opening the game.");
+	ImGui::TextDisabled("You can change these keys in the Prisma launcher.");
 
 	ImGui::Dummy(ImVec2(0, 12));
 	ui::section("Display");
@@ -672,7 +677,7 @@ static void draw_pack_page(const pack::Pack &pack)
 			trace::request();
 		ImGui::SameLine(0, 10);
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("Saves to logs/ everything Luanti draws in the next frame.");
+		ImGui::TextDisabled("Saves everything Luanti draws in the next frame to logs/.");
 	}
 
 	ImGui::PopTextWrapPos();
@@ -720,7 +725,7 @@ static const debugview::Source *selected_source()
 static void draw_timings(bool compact)
 {
 	if (!debugview::timings_supported()) {
-		ImGui::TextDisabled("The driver does not allow measuring GPU times.");
+		ImGui::TextDisabled("Your graphics driver doesn't support GPU timings.");
 		return;
 	}
 	const auto &list = debugview::timings();
@@ -758,10 +763,10 @@ static void draw_timings(bool compact)
 	}
 	ImGui::Text("Prisma total: %.2f ms  ·  %.0f FPS", total, ImGui::GetIO().Framerate);
 	if (debugview::timings_slow_down() && compact)
-		ImGui::TextDisabled("(measured by waiting for the GPU: the game runs slower)");
+		ImGui::TextDisabled("(measured by waiting for the GPU, which slows the game down)");
 	else if (debugview::timings_slow_down())
-		ImGui::TextDisabled("Luanti's OpenGL has no time queries: they are measured by waiting for the GPU at each "
-			"pass, so while the timings are shown the game runs slower.");
+		ImGui::TextDisabled("Luanti's OpenGL context has no timer queries, so Prisma waits for the GPU after each "
+			"pass to measure it. The game runs slower while timings are shown.");
 }
 
 // The values of the texel under the mouse (or under the crosshair)
@@ -770,7 +775,7 @@ static void draw_probe(const debugview::Source &src, bool at_mouse)
 	const debugview::Probe &p = debugview::probe();
 	if (!p.valid || p.source != src.name)
 		return;
-	ImGui::Text("%s, texel (%d, %d):  %.4g  %.4g  %.4g  %.4g", at_mouse ? "Under the mouse" : "At the center", p.x, p.y,
+	ImGui::Text("%s, texel (%d, %d):  %.4g  %.4g  %.4g  %.4g", at_mouse ? "Under the mouse" : "At the centre", p.x, p.y,
 		p.raw[0], p.raw[1], p.raw[2], p.raw[3]);
 	if (src.kind == debugview::KIND_MATERIAL) {
 		int id = (int)std::lround(p.raw[0] * 255);
@@ -792,7 +797,7 @@ static void draw_viewer()
 	if (ImGui::BeginCombo("##fuente", st.source.c_str())) {
 		for (const debugview::Source &s : list) {
 			bool available = s.texture != 0;
-			std::string label = available ? s.name : s.name + "  (not available)";
+			std::string label = available ? s.name : s.name + "  (unavailable)";
 			ImGui::BeginDisabled(!available);
 			if (ImGui::Selectable(label.c_str(), s.name == st.source)) {
 				st.source = s.name;
@@ -803,11 +808,11 @@ static void draw_viewer()
 		ImGui::EndCombo();
 	}
 	if (list.empty()) {
-		ImGui::TextDisabled("Textures appear when the pack draws with a world open.");
+		ImGui::TextDisabled("Textures appear here once a world is open and the pack is running.");
 		return;
 	}
 	if (!cur || !cur->texture) {
-		ImGui::TextDisabled("Not present in this frame: the pack does not request it in pack.toml, or the graphics card does not allow it.");
+		ImGui::TextDisabled("Not available in this frame. Either the pack doesn't request it in pack.toml, or your graphics card doesn't support it.");
 		return;
 	}
 
@@ -838,11 +843,11 @@ static void draw_viewer()
 		ImGui::SliderInt("Mipmap level", &st.lod, 0, cur->levels - 1);
 	}
 	ImGui::Checkbox("Full screen", &st.fullscreen);
-	ImGui::SetItemTooltip("The texture covers the game, also with the menu closed (the values at the center, where "
-		"the crosshair points, show up at the top right).");
+	ImGui::SetItemTooltip("Shows the texture over the whole game, even with the menu closed. The values under the "
+		"crosshair appear at the top right.");
 	ImGui::SameLine(0, 16);
-	ImGui::Checkbox("Timings over the game", &st.hud);
-	ImGui::SetItemTooltip("Shows the cost of each pass at the top right while playing.");
+	ImGui::Checkbox("Show timings in the game", &st.hud);
+	ImGui::SetItemTooltip("Shows how long each pass takes, at the top right of the screen.");
 
 	GLuint tex = debugview::view_texture();
 	bool at_mouse = false;
@@ -926,8 +931,8 @@ static void draw_debug_page()
 	if (hookcost::g_on) {
 		// Developer mode: the CPU side, averaged over the last few seconds
 		const hookcost::Summary &c = hookcost::last();
-		ImGui::TextDisabled("CPU in Prisma per frame: %.3f ms in the hooks of %.0f GL calls, %.3f ms in the passes, "
-			"%.3f ms in other work at the end of the frame.", c.hooks_ms, c.calls_per_frame, c.passes_ms,
+		ImGui::TextDisabled("Prisma's CPU time per frame: %.3f ms hooking %.0f GL calls, %.3f ms running passes, "
+			"%.3f ms on other work at the end of the frame.", c.hooks_ms, c.calls_per_frame, c.passes_ms,
 			c.frame_end_ms);
 	}
 	ImGui::Dummy(ImVec2(0, 10));
@@ -935,7 +940,7 @@ static void draw_debug_page()
 	draw_viewer();
 	ImGui::Dummy(ImVec2(0, 10));
 	ui::section("Prisma values");
-	ImGui::TextDisabled("What the passes received in the last frame.");
+	ImGui::TextDisabled("The values sent to the passes in the last frame.");
 	draw_state();
 	ImGui::PopTextWrapPos();
 	ImGui::EndChild();
@@ -976,7 +981,7 @@ static void draw_game_overlay()
 		ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
 		ImGuiWindowFlags_NoSavedSettings);
 	// First, so a long list of timings can't push it out of the screen
-	ui::label("Prisma menu [" + input::menu_key_name() + "] > Debugging to remove it", col::muted, 0.68f);
+	ui::label("To hide this: Prisma menu [" + input::menu_key_name() + "] > Debugging", col::muted, 0.68f);
 	if (full) {
 		ImGui::PushFont(ui::fonts().bold, 0);
 		ImGui::TextUnformatted(st.source.c_str());

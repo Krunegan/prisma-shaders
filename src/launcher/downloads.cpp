@@ -137,10 +137,10 @@ std::string check_path(const std::string &path)
 		if (part.front() == '.')
 			return "a hidden name";
 		if (part.back() == '.' || part.back() == ' ')
-			return "a name Windows cannot write";
+			return "a name Windows doesn't allow";
 		for (unsigned char c : part)
 			if (c < 32 || c == 127 || std::string_view("\\:*?\"<>|").find((char)c) != std::string_view::npos)
-				return "a character a file name cannot have";
+				return "a character that isn't allowed in file names";
 		if (reserved_name(part))
 			return "a name Windows reserves";
 	}
@@ -151,9 +151,9 @@ std::string check_path(const std::string &path)
 	size_t dot = name.rfind('.');
 	std::string ext = dot == std::string::npos ? "" : lower(name.substr(dot));
 	if (ext == ".png")
-		return is_screenshot(path) ? "" : "images go in screenshots/ (PNG, without subfolders)";
+		return is_screenshot(path) ? "" : "images must be PNG files directly inside screenshots/";
 	if (!allowed.count(ext))
-		return "not a kind of file a pack has";
+		return "a file type packs can't include";
 	return "";
 }
 
@@ -181,7 +181,7 @@ static bool parse_file_line(const std::string &line, RemoteFile &f, std::string 
 	}
 	f.size = std::stoull(size);
 	if (f.size > k_max_file) {
-		why = f.path + " is too big";
+		why = f.path + " is too large";
 		return false;
 	}
 	if (std::string bad = check_path(f.path); !bad.empty()) {
@@ -201,7 +201,7 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 	}
 	const toml::Value *format = doc.get("format");
 	if (!format || format->type != toml::Value::Number || format->num != 1) {
-		error = "index.toml: format = 1 expected (this Prisma may be too old for the repository)";
+		error = "index.toml: expected format = 1 (this version of Prisma may be too old)";
 		return false;
 	}
 	// The packs' tables, in file order
@@ -264,7 +264,7 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 					break;
 				}
 				if (!paths.insert(lower(f.path)).second) {
-					why = f.path + " listed twice";
+					why = f.path + " is listed twice";
 					break;
 				}
 				p.files.push_back(f);
@@ -305,7 +305,7 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 						break;
 					f.path = f.path.substr(12);
 					if (f.size > k_max_thumbnail_bytes) {
-						why = "the thumbnail " + f.path + " is too big";
+						why = "the thumbnail " + f.path + " is too large";
 						break;
 					}
 					p.thumbnails.push_back(f);
@@ -317,16 +317,16 @@ bool parse_index(const std::string &text, Index &index, std::string &error)
 			for (const RemoteFile &f : p.thumbnails)
 				have.push_back(f.path);
 			if (why.empty() && have != wanted)
-				why = "the thumbnails are not one for each screenshot";
+				why = "the thumbnails don't match the screenshots";
 		}
 		if (why.empty())
 			for (const RemoteFile *s : p.screenshots())
 				if (s->size > k_max_screenshot_bytes)
-					why = s->path + " is bigger than " + std::to_string(k_max_screenshot_bytes >> 20) + " MB";
+					why = s->path + " is larger than " + std::to_string(k_max_screenshot_bytes >> 20) + " MB";
 		if (why.empty() && p.files.size() > k_max_files)
 			why = "too many files";
 		if (why.empty() && p.total_size() > k_max_pack)
-			why = "too big";
+			why = "too large";
 		if (!why.empty()) {
 			index.rejected.push_back(folder + ": " + why);
 			continue;
@@ -352,7 +352,7 @@ bool latest_prisma(const HttpGet &get, std::string &version, std::string &error)
 {
 	std::string refs;
 	if (!read_refs(get, k_prisma_repository, refs, error)) {
-		error = "could not reach " + std::string(k_prisma_repository) + ": " + error;
+		error = "couldn't reach " + std::string(k_prisma_repository) + ": " + error;
 		return false;
 	}
 	version.clear();
@@ -365,7 +365,7 @@ bool latest_prisma(const HttpGet &get, std::string &version, std::string &error)
 			version = tag;
 	}
 	if (version.empty()) {
-		error = "GitHub did not give the releases of " + std::string(k_prisma_repository);
+		error = "GitHub didn't return any releases for " + std::string(k_prisma_repository);
 		return false;
 	}
 	return true;
@@ -376,8 +376,8 @@ bool open_github(const HttpGet &get, Source &source, std::string &error)
 	std::string refs;
 	if (!read_refs(get, k_repository, refs, error)) {
 		bool missing = error.find("answered 404") != std::string::npos || error.find("answered 401") != std::string::npos;
-		error = missing ? std::string(k_repository) + " is not on GitHub (yet): there are no packs to download" :
-			"could not reach " + std::string(k_repository) + ": " + error;
+		error = missing ? std::string(k_repository) + " isn't on GitHub yet, so there are no packs to download" :
+			"couldn't reach " + std::string(k_repository) + ": " + error;
 		return false;
 	}
 	// Each reference is a line "<length><sha> <name>", and the first one ends in "\0" and the capabilities
@@ -393,7 +393,7 @@ bool open_github(const HttpGet &get, Source &source, std::string &error)
 	bool hex = sha.size() == 40 &&
 		std::all_of(sha.begin(), sha.end(), [](char c) { return std::isdigit((unsigned char)c) || (c >= 'a' && c <= 'f'); });
 	if (!hex) {
-		error = "GitHub did not give the latest commit of " + std::string(k_repository);
+		error = "GitHub didn't return the latest commit of " + std::string(k_repository);
 		return false;
 	}
 	source.commit = sha;
@@ -437,7 +437,7 @@ bool fetch_index(const Source &source, Index &index, std::string &error)
 	if (!source.fetch("index.toml", text, error))
 		return false;
 	if (text.size() > k_max_index) {
-		error = "index.toml is too big";
+		error = "index.toml is too large";
 		return false;
 	}
 	return parse_index(text, index, error);
@@ -492,14 +492,14 @@ bool install(const Source &source, const RemotePack &pack, const fs::path &packs
 		return false;
 	}
 	if (!pack.fits()) {
-		error = pack.name + " " + pack.version + " needs Prisma " + pack.min_prisma + " or newer, and this is " PRISMA_VERSION;
+		error = pack.name + " " + pack.version + " requires Prisma " + pack.min_prisma + " or newer (you have " PRISMA_VERSION ")";
 		return false;
 	}
 	const fs::path dest = packs_folder / utf8_path(pack.folder);
 	std::string old_version;
 	if (fs::exists(dest, ec) && !downloaded_version(dest, old_version)) {
-		error = "the packs folder already has a pack called " + pack.folder +
-			" that was not downloaded here; rename or move it first";
+		error = "you already have a pack called " + pack.folder +
+			" that wasn't installed from here. Rename or move it first";
 		return false;
 	}
 	fs::create_directories(packs_folder, ec);
@@ -507,7 +507,7 @@ bool install(const Source &source, const RemotePack &pack, const fs::path &packs
 	fs::remove_all(tmp, ec);
 	fs::create_directories(tmp, ec);
 	if (ec) {
-		error = "cannot write in " + to_utf8(packs_folder);
+		error = "can't write to " + to_utf8(packs_folder);
 		return false;
 	}
 	auto fail = [&](const std::string &why) {
@@ -528,7 +528,7 @@ bool install(const Source &source, const RemotePack &pack, const fs::path &packs
 		if (!source.fetch("packs/" + pack.folder + "/" + f.path, body, why))
 			return fail(f.path + ": " + why);
 		if (body.size() != f.size || sha256(body) != f.sha256)
-			return fail(f.path + " is not what the index says: refused");
+			return fail(f.path + " doesn't match the index, so the pack wasn't installed");
 		if (f.path == "pack.toml") {
 			toml::Document doc;
 			if (!toml::parse(body, doc, why))
@@ -540,14 +540,14 @@ bool install(const Source &source, const RemotePack &pack, const fs::path &packs
 				return fail("pack.toml: " + why);
 		}
 		if (!write_file(tmp / utf8_path(f.path), body))
-			return fail("cannot write " + f.path);
+			return fail("couldn't write " + f.path);
 		done += f.size;
 		if (progress)
 			progress(done, total);
 	}
 	if (!write_file(tmp / k_marker, "version = " + quoted(pack.version) + "\ncommit = " + quoted(source.commit) +
 			"\nfrom = " + quoted(source.where) + "\n"))
-		return fail("cannot write the pack's marker");
+		return fail("couldn't write the pack's marker file");
 
 	// The earlier download aside, the new one in its place, the old one gone
 	const fs::path old = packs_folder / utf8_path(".old-" + pack.folder);
@@ -556,14 +556,14 @@ bool install(const Source &source, const RemotePack &pack, const fs::path &packs
 	if (had) {
 		fs::rename(dest, old, ec);
 		if (ec)
-			return fail("cannot replace " + pack.folder + " (is a file in it open?)");
+			return fail("couldn't replace " + pack.folder + " (is one of its files open?)");
 	}
 	fs::rename(tmp, dest, ec);
 	if (ec) {
 		std::error_code ignore;
 		if (had)
 			fs::rename(old, dest, ignore);
-		return fail("cannot move the pack into the packs folder");
+		return fail("couldn't move the pack into the packs folder");
 	}
 	fs::remove_all(old, ec);
 	return true;
@@ -574,13 +574,13 @@ bool remove(const fs::path &packs_folder, const std::string &folder, std::string
 	std::string version;
 	const fs::path dir = packs_folder / utf8_path(folder);
 	if (!valid_folder(folder) || !downloaded_version(dir, version)) {
-		error = folder + " was not downloaded here: Prisma leaves it alone";
+		error = folder + " wasn't installed from here, so Prisma won't remove it";
 		return false;
 	}
 	std::error_code ec;
 	fs::remove_all(dir, ec);
 	if (ec) {
-		error = "cannot remove " + folder + " (is a file in it open?)";
+		error = "couldn't remove " + folder + " (is one of its files open?)";
 		return false;
 	}
 	return true;

@@ -212,10 +212,10 @@ void finish(const fs::path &prisma_dir, std::vector<std::string> &log)
 		}
 	if (changes > 0) {
 		if (user.save(user_conf))
-			log.push_back("Saved to " + to_utf8(user_conf) + " " + std::to_string(changes) +
-				" setting(s) you changed during the session");
+			log.push_back("Saved " + std::to_string(changes) + " setting(s) you changed while playing to " +
+				to_utf8(user_conf));
 		else
-			log.push_back("Could not write " + to_utf8(user_conf) + ": your changes from the session are still in " +
+			log.push_back("Couldn't write " + to_utf8(user_conf) + ". The changes you made while playing are still in " +
 				to_utf8(prisma_conf));
 	}
 	fs::remove(snapshot, ec);
@@ -257,14 +257,14 @@ Session prepare(const fs::path &prisma_dir, const std::map<std::string, std::str
 		{"", "", k_header_forced + std::string(" ") + names},
 	});
 	if (!conf.save(s.prisma_conf) || !start.save(s.snapshot)) {
-		log.push_back("Could not write " + to_utf8(s.prisma_conf) + ": Luanti starts with its own settings");
+		log.push_back("Couldn't write " + to_utf8(s.prisma_conf) + ". Luanti will start with its own settings");
 		std::error_code ec;
 		fs::remove(s.snapshot, ec);
 		return s;
 	}
 	args.insert(args.begin(), {"--config", to_utf8(s.prisma_conf)});
 	s.active = true;
-	log.push_back("Luanti settings set by the pack: " + list);
+	log.push_back("Luanti settings from the pack: " + list);
 	log.push_back("Your settings: " + to_utf8(s.user_conf));
 	return s;
 }

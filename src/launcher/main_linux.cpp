@@ -91,7 +91,7 @@ int main(int argc, char **argv)
 	const fs::path ini = here / "prisma.ini";
 	const fs::path core = here / "libprisma_core.so";
 	if (!fs::exists(core))
-		return fail("Missing " + core.string() + " beside prisma");
+		return fail("Missing " + core.string() + " next to prisma");
 
 	// ---- arguments
 	bool configure = false, has_args = false;
@@ -134,8 +134,8 @@ int main(int argc, char **argv)
 		if (!has_args)
 			passthrough = split_arguments(config.arguments);
 		if (!executable(luanti))
-			return fail(luanti.empty() ? "Luanti not found: give its path (prisma /path/to/luanti) or "
-										 "open it with prisma --configure" :
+			return fail(luanti.empty() ? "Luanti not found. Pass its path (prisma /path/to/luanti) or "
+										 "select it with prisma --configure" :
 										 "Not found: " + luanti);
 	}
 	luanti = fs::absolute(luanti).string();
@@ -191,7 +191,7 @@ int main(int argc, char **argv)
 	if (err != 0) {
 		close(ready[0]);
 		luanticonf::finish(here, lines); // nothing changed: just tidy up
-		return fail("Could not start the game: " + std::string(std::strerror(err)));
+		return fail("Couldn't start the game: " + std::string(std::strerror(err)));
 	}
 
 	// The core answers when the game first uses SDL (before its window opens);
@@ -203,16 +203,16 @@ int main(int argc, char **argv)
 
 	int result = 0;
 	if (!hooked) {
-		result = fail(answer == '0' ? "Prisma loaded but could not hook into OpenGL. Check " +
-					(here / "logs" / "prisma.log").string() + "\nThe game was opened anyway." :
-					"Prisma did not get to load in the game (does it use SDL2? is it a Flatpak or a Snap?). The game "
-					"was opened anyway, without Prisma.");
+		result = fail(answer == '0' ? "Prisma loaded, but couldn't hook into OpenGL. See " +
+					(here / "logs" / "prisma.log").string() + "\nThe game will run without shaders." :
+					"Prisma couldn't load into the game (does it use SDL2? Is it a Flatpak or Snap?). The game "
+					"will run without Prisma.");
 	} else {
 		say("Prisma is active. Log: " + (here / "logs" / "prisma.log").string());
 	}
 
 	if (settings.active) {
-		say("When the game closes, the settings you change will be saved to your minetest.conf.");
+		say("Any settings you change while playing will be saved to your minetest.conf when the game closes.");
 		waitpid(pid, nullptr, 0);
 		luanticonf::finish(here, lines);
 		log_lines(here, lines);

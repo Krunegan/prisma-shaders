@@ -115,7 +115,7 @@ bool https_get(const std::string &url, const std::vector<std::string> &headers, 
 		if (available == 0)
 			break;
 		if (body.size() + available > max_bytes) {
-			error = "the answer is too big";
+			error = "the response is too large";
 			close();
 			return false;
 		}

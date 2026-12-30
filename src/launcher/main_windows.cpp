@@ -147,10 +147,10 @@ static std::wstring ask_for_luanti()
 	wchar_t file[MAX_PATH * 4] = L"luanti.exe";
 	OPENFILENAMEW ofn{};
 	ofn.lStructSize = sizeof(ofn);
-	ofn.lpstrFilter = L"Luanti (luanti.exe)\0luanti.exe;minetest.exe\0Programas (*.exe)\0*.exe\0";
+	ofn.lpstrFilter = L"Luanti (luanti.exe)\0luanti.exe;minetest.exe\0Programs (*.exe)\0*.exe\0";
 	ofn.lpstrFile = file;
 	ofn.nMaxFile = MAX_PATH * 4;
-	ofn.lpstrTitle = L"Prisma: choose the game's luanti.exe (bin folder)";
+	ofn.lpstrTitle = L"Prisma: select luanti.exe (in Luanti's bin folder)";
 	ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	return GetOpenFileNameW(&ofn) ? std::wstring(file) : std::wstring();
 }
@@ -199,13 +199,13 @@ static bool inject(HANDLE process, const std::wstring &dll, std::wstring &error)
 			error = L"CreateRemoteThread: " + last_error_text();
 		} else {
 			if (WaitForSingleObject(thread, 30000) != WAIT_OBJECT_0) {
-				error = L"Loading the DLL did not finish in time";
+				error = L"Loading the DLL timed out";
 			} else {
 				DWORD code = 0;
 				GetExitCodeThread(thread, &code);
 				ok = code != 0;
 				if (!ok)
-					error = L"LoadLibraryW failed inside the game (antivirus?)";
+					error = L"LoadLibraryW failed inside the game (blocked by an antivirus?)";
 			}
 			CloseHandle(thread);
 		}
@@ -278,7 +278,7 @@ int wmain(int argc, wchar_t **argv)
 				say(L"Not found: " + luanti);
 			luanti = ask_for_luanti();
 			if (luanti.empty())
-				return fail(L"No luanti.exe was chosen");
+				return fail(L"No luanti.exe was selected");
 		}
 	}
 	wchar_t full[MAX_PATH * 4];
@@ -326,7 +326,7 @@ int wmain(int argc, wchar_t **argv)
 			dir_of(luanti).c_str(), &si, &pi)) {
 		std::wstring why = last_error_text();
 		prisma::luanticonf::finish(here, lines); // nothing changed: just tidy up
-		return fail(L"Could not start the game: " + why);
+		return fail(L"Couldn't start the game: " + why);
 	}
 
 	wchar_t event_name[64];
@@ -344,18 +344,18 @@ int wmain(int argc, wchar_t **argv)
 
 	int result = 0;
 	if (!injected)
-		result = fail(L"Could not load Prisma in the game: " + error +
-			L"\nThe game was opened anyway, but without Prisma.");
+		result = fail(L"Couldn't load Prisma into the game: " + error +
+			L"\nThe game will run without Prisma.");
 	else if (!hooked)
-		result = fail(L"Prisma loaded but could not hook into OpenGL. Check " + here + L"\\logs\\prisma.log"
-			L"\nThe game was opened anyway.");
+		result = fail(L"Prisma loaded, but couldn't hook into OpenGL. See " + here + L"\\logs\\prisma.log"
+			L"\nThe game will run without shaders.");
 	else
 		say(L"Prisma is active. Log: " + here + L"\\logs\\prisma.log");
 
 	if (settings.active) {
 		// Wait for the game to copy back the player's changes (no window: it
 		// carries on in the background).
-		say(L"When the game closes, the settings you change will be saved to your minetest.conf.");
+		say(L"Any settings you change while playing will be saved to your minetest.conf when the game closes.");
 		WaitForSingleObject(pi.hProcess, INFINITE);
 		prisma::luanticonf::finish(here, lines);
 		log_lines(here, wide_lines());
